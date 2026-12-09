@@ -1,0 +1,139 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { marked, Marked } from 'marked'
+import katex from 'katex'
+import ImagePreview from './ImagePreview'
+
+/* 從舊 index.html 的 mdWithMath / texFixup / renderMath 移植。
+   marked 會把 $...$ 內的 LaTeX 當 Markdown 破壞 → 先把數學片段換成純字母數字占位符
+   (marked 不動它),parse 後換回 <span class="mx">,再逐顆 katex.render。 */
+
+const escapeHtml = (t: string) =>
+  t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+// 使用者自己寫的筆記：原始 HTML 一律轉成文字，連結只允許 http(s)/mailto/站內路徑
+const safeMarked = new Marked({
+  renderer: {
+    html: (html: string) => escapeHtml(html),
+    link: (href: string, title: string | null | undefined, text: string) => {
+      const ok = /^(https?:|mailto:|\/|#)/i.test(href ?? '')
+      if (!ok) return text
+      const t = title ? ` title="${escapeHtml(title)}"` : ''
+      return `<a href="${escapeHtml(href)}"${t} target="_blank" rel="noreferrer">${text}</a>`
+    },
+    image: (_href: string, _title: string | null, text: string) => escapeHtml(text),
+  },
+})
+
+function mdWithMath(src: string, safe = false): string {
+  if (!src) return ''
+  const store: { tex: string; display: boolean }[] = []
+  const stash = (tex: string, display: boolean) => {
+    const key = 'zZmathZz' + store.length + 'zZendZz'
+    store.push({ tex, display })
+    return key
+  }
+  const s = src
+    .replace(/\$\$([\s\S]+?)\$\$/g, (_, m) => stash(m, true))
+    .replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => stash(m, true))
+    .replace(/\\\(([\s\S]+?)\\\)/g, (_, m) => stash(m, false))
+    .replace(/(?<!\\)\$(?!\s)([^$\n]+?)(?<![\s\\])\$/g, (_, m) => stash(m, false))
+  let html = (safe ? safeMarked : marked).parse(s, { async: false }) as string
+  html = html.replace(/zZmathZz(\d+)zZendZz/g, (_, i) => {
+    const { tex, display } = store[+i]
+    const esc = tex.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    return `<span class="mx" data-d="${display ? 1 : 0}">${esc}</span>`
+  })
+  return callouts(html)
+}
+
+// Obsidian callout:> [!warning] 標題 → <blockquote class="callout callout-warning">
+const CALLOUT_LABEL: Record<string, string> = {
+  abstract: '摘要', info: '說明', tip: '提示', note: '註記', warning: '注意', danger: '風險', quote: '引用',
+}
+function callouts(html: string): string {
+  return html.replace(
+    /<blockquote>\s*<p>\[!(\w+)\][ \t]*([^\n<]*)/g,
+    (_, type: string, title: string) => {
+      const t = type.toLowerCase()
+      const label = title.trim() || CALLOUT_LABEL[t] || t
+      return `<blockquote class="callout callout-${t}"><p><strong class="callout-title">${label}</strong>`
+    },
+  )
+}
+
+// LLM 生成筆記常見的 LaTeX 筆誤:text mode 底線未轉義
+function texFixup(tex: string): string {
+  return tex.replace(
+    /(\\(?:text|texttt|textbf|textit|textsf|mathrm|operatorname)\{[^{}]*\})/g,
+    (seg) => seg.replace(/\\_/g, '\x00').replace(/_/g, '\\_').replace(/\x00/g, '\\_'),
+  )
+}
+
+function renderMath(root: HTMLElement) {
+  root.querySelectorAll<HTMLElement>('span.mx').forEach((n) => {
+    const tex = n.textContent ?? ''
+    const opts = (strict: boolean) => ({
+      displayMode: n.dataset.d === '1',
+      throwOnError: strict,
+      strict: 'ignore' as const,
+    })
+    try { katex.render(tex, n, opts(true)) }
+    catch {
+      try { katex.render(texFixup(tex), n, opts(true)) }
+      catch {
+        try { katex.render(tex, n, opts(false)) }
+        catch { n.classList.add('mx-err') }
+      }
+    }
+    n.classList.remove('mx')
+  })
+}
+
+export default function MarkdownMath({ src, className, safe }: { src: string; className?: string; safe?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [image, setImage] = useState<{ src: string; alt: string } | null>(null)
+  const html = useMemo(() => ({ __html: mdWithMath(src, safe) }), [src, safe])
+
+  useEffect(() => {
+    if (!ref.current) return
+    renderMath(ref.current)
+    ref.current.querySelectorAll<HTMLImageElement>('img[src]').forEach((img) => {
+      img.classList.add('md-image-zoom')
+      img.tabIndex = 0
+      img.setAttribute('role', 'button')
+      img.setAttribute('aria-haspopup', 'dialog')
+      img.setAttribute('aria-label', img.alt ? `放大圖片：${img.alt}` : '放大圖片')
+    })
+  }, [html])
+
+  const openImage = (img: HTMLImageElement) => {
+    img.focus({ preventScroll: true })
+    setImage({ src: img.currentSrc || img.src, alt: img.alt })
+  }
+
+  return (
+    <>
+      <div
+        ref={ref}
+        className={`md ${className ?? ''}`}
+        dangerouslySetInnerHTML={html}
+        onClick={(event) => {
+          const img = event.target
+          if (!(img instanceof HTMLImageElement) || !img.classList.contains('md-image-zoom')) return
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+          event.preventDefault()
+          event.stopPropagation()
+          openImage(img)
+        }}
+        onKeyDown={(event) => {
+          const img = event.target
+          if (!(img instanceof HTMLImageElement) || !img.classList.contains('md-image-zoom')) return
+          if (event.key !== 'Enter' && event.key !== ' ') return
+          event.preventDefault()
+          openImage(img)
+        }}
+      />
+      {image && <ImagePreview {...image} onClose={() => setImage(null)} />}
+    </>
+  )
+}

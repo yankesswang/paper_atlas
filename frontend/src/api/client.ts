@@ -1,0 +1,392 @@
+import axios from 'axios'
+import type {
+  AskResponse, BrowseParams, BrowseResponse, ConceptSummary, Facets,
+  MapPoint, PaperDetail, SearchResponse, Stats, TreeNode, Paper,
+  Job, ProbeInput, ProbeResult, VenueInput, VenuesResponse, CalendarResponse,
+  LibraryResponse, LibraryItem, LibraryPatch, LibraryCollection,
+  FusionCandidate, FusionClaim, SynthesisMatrix, SynthesisRelation,
+  SynthesisInsightBlock, SynthesisRevision, SynthesisConceptRef,
+  UserNote, ConceptPageSummary, ConceptPageDetail, LintReport,
+  PaperSectionsResponse, SynthesisHypothesis, HypothesisStatus,
+} from '../types'
+
+// 相對路徑，經 Vite dev proxy 轉送到 FastAPI。
+export const api = axios.create({ baseURL: '' })
+
+export async function ask(query: string, opts: Partial<{
+  confs: string[]; types: string[]; llm_only: boolean; topk: number
+}> = {}) {
+  const { data } = await api.post<AskResponse>('/api/ask', { query, ...opts })
+  return data
+}
+
+export async function search(query: string, opts: Partial<{
+  confs: string[]; types: string[]; llm_only: boolean; topk: number
+}> = {}) {
+  const { data } = await api.post<SearchResponse>('/api/search', { query, ...opts })
+  return data
+}
+
+// browse 與 facets 共用的篩選參數(facets 帶入後,各選項計數會反映目前其他篩選條件)
+function filterQuery(params: BrowseParams): Record<string, string> {
+  const q: Record<string, string> = {}
+  const csv = (a?: string[]) => (a && a.length ? a.join(',') : undefined)
+  if (csv(params.confs)) q.confs = csv(params.confs)!
+  if (csv(params.types)) q.types = csv(params.types)!
+  if (csv(params.topics)) q.topics = csv(params.topics)!
+  if (csv(params.subtopics)) q.subtopics = csv(params.subtopics)!
+  if (csv(params.tech_tags)) q.tech_tags = csv(params.tech_tags)!
+  if (csv(params.benchmarks)) q.benchmarks = csv(params.benchmarks)!
+  if (params.llm_only) q.llm_only = 'true'
+  if (params.note_only) q.note_only = 'true'
+  if (params.note_status) q.note_status = params.note_status
+  if (params.kw) q.kw = params.kw
+  return q
+}
+
+export async function getFacets(params: BrowseParams = {}) {
+  const { data } = await api.get<Facets>('/api/facets', { params: filterQuery(params) })
+  return data
+}
+
+export async function browse(params: BrowseParams) {
+  const q = filterQuery(params)
+  q.sort = params.sort ?? 'conf'
+  q.offset = String(params.offset ?? 0)
+  q.limit = String(params.limit ?? 40)
+  const { data } = await api.get<BrowseResponse>('/api/browse', { params: q })
+  return data
+}
+
+export async function getStats() {
+  const { data } = await api.get<Stats>('/api/stats')
+  return data
+}
+
+export async function getMap() {
+  const { data } = await api.get<{ points: MapPoint[] }>('/api/map')
+  return data.points
+}
+
+export async function getTree() {
+  const { data } = await api.get<{ tree: TreeNode[] }>('/api/tree')
+  return data.tree
+}
+
+export async function getNode(id: string) {
+  const { data } = await api.get<{ papers: Paper[] }>('/api/node', { params: { id } })
+  return data.papers
+}
+
+export async function getConcepts() {
+  const { data } = await api.get<{ concepts: ConceptSummary[] }>('/api/concepts')
+  return data.concepts
+}
+
+export async function getPaper(conf: string, id: string | number) {
+  const { data } = await api.get<PaperDetail>('/api/paper', {
+    params: { conf, id: String(id) },
+  })
+  return data
+}
+
+// ── 共享收藏 ──
+export async function getLibrary() {
+  const { data } = await api.get<LibraryResponse>('/api/library')
+  return data
+}
+
+export async function getPaperImport() {
+  const { data } = await api.get<{ job: Job | null }>('/api/library/import')
+  return data.job
+}
+
+export async function startPaperImport(url: string) {
+  const { data } = await api.post<{ job: Job }>('/api/library/import', { url })
+  return data.job
+}
+
+export async function saveLibraryItem(conf: string, id: string | number, patch: LibraryPatch, readOnly = false) {
+  const { data } = await api.put<LibraryItem>('/api/library/item', patch, {
+    params: { conf, id: String(id), read_only: readOnly || undefined },
+  })
+  return data
+}
+
+export async function removeLibraryItem(conf: string, id: string | number) {
+  await api.delete('/api/library/item', { params: { conf, id: String(id) } })
+}
+
+export async function createCollection(name: string) {
+  const { data } = await api.post<LibraryCollection>('/api/library/collections', { name })
+  return data
+}
+
+export async function renameCollection(id: string, name: string) {
+  await api.patch(`/api/library/collections/${encodeURIComponent(id)}`, { name })
+}
+
+export async function deleteCollection(id: string) {
+  await api.delete(`/api/library/collections/${encodeURIComponent(id)}`)
+}
+
+export async function renameTag(oldName: string, newName: string) {
+  await api.post('/api/library/tags/rename', { old: oldName, new: newName })
+}
+
+export async function deleteTag(name: string) {
+  await api.delete('/api/library/tags', { params: { name } })
+}
+
+// ── 會議時程 ──
+export async function getCalendar() {
+  const { data } = await api.get<CalendarResponse>('/api/calendar')
+  return data
+}
+
+// ── 會議管理 ──
+export async function getVenues() {
+  const { data } = await api.get<VenuesResponse>('/api/venues')
+  return data
+}
+
+export async function probeVenue(body: ProbeInput) {
+  const { data } = await api.post<ProbeResult>('/api/venues/probe', body)
+  return data
+}
+
+export async function createVenue(body: VenueInput) {
+  const { data } = await api.post<{ key: string; job: Job | null }>('/api/venues', body)
+  return data
+}
+
+export async function resumeVenue(key: string) {
+  const { data } = await api.post<{ job: Job }>(`/api/venues/${encodeURIComponent(key)}/import`)
+  return data
+}
+
+export async function deleteVenue(key: string) {
+  const { data } = await api.delete<{ removed: string }>(`/api/venues/${encodeURIComponent(key)}`)
+  return data
+}
+
+export async function listJobs() {
+  const { data } = await api.get<{ jobs: Job[] }>('/api/jobs')
+  return data.jobs
+}
+
+export async function getJob(id: string) {
+  const { data } = await api.get<Job>(`/api/jobs/${id}`)
+  return data
+}
+
+export type NoteModel = { id: string; label: string; runtime: string; runtimes?: string[] }
+export type NoteModelSelection = { chat: string; vision: string }
+
+export async function getNoteModels() {
+  const { data } = await api.get<{
+    chat: NoteModel[]; vision: NoteModel[]; defaults: NoteModelSelection
+  }>('/api/paper/note/models')
+  return data
+}
+
+export async function getPaperNoteJob(conf: string, id: string) {
+  const { data } = await api.get<{ job: Job | null }>('/api/paper/note', { params: { conf, id } })
+  return data.job
+}
+
+export async function startPaperNote(conf: string, id: string, models: NoteModelSelection) {
+  const { data } = await api.post<{ job: Job }>('/api/paper/note', models, { params: { conf, id } })
+  return data.job
+}
+
+export async function cancelJob(id: string) {
+  const { data } = await api.post<{ ok: boolean }>(`/api/jobs/${id}/cancel`)
+  return data
+}
+
+export interface RecItem {
+  rank: number; paper_id: string; conf: string; id: string; venue: string; type: string; title: string; title_zh: string
+  score: number; knn: number; tagsim: number | null; nearest_note: string; nearest_folder: string
+  matched: string[]; tags: string[]; tech_tags: string[]; note: 'v1' | 'v2' | null
+}
+export async function getRecommend(conf: string, limit = 300) {
+  const { data } = await api.get<{ conf: string; total: number; mtime: number; items: RecItem[] }>(
+    '/api/recommend', { params: { conf, limit } })
+  return data
+}
+export async function getRecommendConfs() {
+  const { data } = await api.get<{ conf: string; venue: string; mtime: number }[]>('/api/recommend/confs')
+  return data
+}
+
+// ── 知識網 ──
+export interface KEdge {
+  source: string; target: string; relation: string; status: string; confidence: number | null
+  insight: string; conditions: string[]; evidence_a: string; evidence_b: string; page_a: number | null
+  page_b?: number | null; section_a?: string; section_b?: string
+}
+export interface KNode {
+  id: string; kind: 'note' | 'ext' | 'topic'; title: string; title_zh?: string; conf?: string; pid?: string
+  venue?: string; folder?: string; topics?: string[]; summary?: string; papers?: string[]
+}
+export interface KPaperEdge extends KEdge {
+  outgoing: boolean
+  other: { id: string; conf: string; pid: string; title: string; title_zh?: string; venue?: string; has_note: boolean }
+}
+export async function getKnowledgeGraph(includeExt: boolean) {
+  const { data } = await api.get<{ nodes: KNode[]; edges: KEdge[]; counts: Record<string, number> }>(
+    '/api/knowledge/graph', { params: { include_ext: includeExt } })
+  return data
+}
+export async function getPaperLinks(conf: string, id: string) {
+  const { data } = await api.get<{ edges: KPaperEdge[]; topics: { id: string; name: string; summary: string }[] }>(
+    `/api/knowledge/paper/${encodeURIComponent(conf)}/${encodeURIComponent(id)}`)
+  return data
+}
+export interface TopicSummary {
+  id: string; name: string; summary: string; scope?: string; area?: string | null; style?: string
+  question?: string; revision?: number; concept_count?: number; relation_count?: number
+  papers: { id: string; title: string }[]
+}
+export interface TopicPaper {
+  id: string; conf: string; pid: string; title: string; title_zh: string; venue: string; type: string; has_note: boolean
+  stem: string  // 筆記檔名,對應整合筆記裡的 [[stem]]
+}
+// 精讀摘要(從論文筆記固定章節抽出):研究缺口、核心想法、主要發現(舊直覺→論文發現)、侷限
+export interface PaperDigest {
+  problem: string[]; idea: string; limits: string[]
+  findings: { t: string; before: string; after: string }[]
+}
+// papers:整合筆記在該路線下點名的論文;auto:未被點名、依向量相似度歸入的論文
+export interface TopicRoute { name: string; intro: string; papers: string[]; auto: string[] }
+export interface TopicDetail {
+  id: string; name: string; summary: string; scope?: string; papers: TopicPaper[]; edges: number; md: string
+  area: { id: string; name: string } | null
+  cards: Record<string, string>  // paper id → 該論文筆記的 TL;DR(markdown)
+  digests: Record<string, PaperDigest>
+  findings: TopicFinding[]
+  style?: string  // "agent" | "synthesis-v2"
+  agent?: { papers_read: number; tool_calls: number; findings: number; unsupported_after: number } | null
+  routes: TopicRoute[]           // 整合筆記「方法路線」解析結果;舊版筆記為空
+  question?: string
+  revision?: number
+  matrix?: SynthesisMatrix
+  relations?: SynthesisRelation[]
+  synthesis?: SynthesisInsightBlock
+  revisions?: SynthesisRevision[]
+  verification?: { numbers_checked: number; unsupported_before: number; unsupported_after: number; model: string; seconds: number } | null
+  user_notes?: UserNote[]
+  concepts?: SynthesisConceptRef[]
+  claims_by_source?: Record<string, FusionClaim[]>
+}
+// 發現 → 依據論文。kind:core 核心問題 / consensus 多篇一致 / conflict 看似矛盾 / insight 合看洞見 / open 尚未解決
+export interface TopicFinding { kind: string; title: string; text: string; papers: string[] }
+export interface AreaSummary {
+  id: string; name: string; summary: string; scope: string; topics: string[]; n_papers: number; has_note: boolean
+}
+export interface AreaDetail {
+  id: string; name: string; summary: string; scope: string; n_papers: number; md: string
+  topics: { id: string; name: string; summary: string; n_papers: number }[]
+}
+export async function getAreas() {
+  const { data } = await api.get<AreaSummary[]>('/api/knowledge/areas')
+  return data
+}
+export async function getArea(aid: string) {
+  const { data } = await api.get<AreaDetail>(`/api/knowledge/area/${encodeURIComponent(aid)}`)
+  return data
+}
+export const isAreaId = (id: string) => id.startsWith('area:')
+export async function getTopics() {
+  const { data } = await api.get<TopicSummary[]>('/api/knowledge/topics')
+  return data
+}
+export async function getTopic(tid: string) {
+  const { data } = await api.get<TopicDetail>(`/api/knowledge/topic/${encodeURIComponent(tid)}`)
+  return data
+}
+export const topicHref = (tid: string) => `/topics/${encodeURIComponent(tid)}`
+export async function getNoteIndex() {
+  const { data } = await api.get<Record<string, string>>('/api/knowledge/note-index')
+  return data
+}
+
+// ── 四層筆記融合與權威概念頁 ──
+export async function getFusionCandidates(q = '', conf = '', limit = 40) {
+  const { data } = await api.get<{ items: FusionCandidate[]; total_noted: number }>(
+    '/api/knowledge/candidates', { params: { q, conf, limit } })
+  return data
+}
+
+export async function startFusion(body: {
+  question: string; paper_ids: string[]; title?: string; model?: string
+}) {
+  const { data } = await api.post<{ job: Job }>('/api/knowledge/fuse', body)
+  return data.job
+}
+
+export async function augmentTopic(tid: string, body: {
+  add_paper_ids: string[]; question?: string; model?: string
+}) {
+  const { data } = await api.post<{ job: Job }>(`/api/knowledge/topic/${encodeURIComponent(tid)}/augment`, body)
+  return data.job
+}
+
+export async function getFusionJobs() {
+  const { data } = await api.get<{ items: Job[] }>('/api/knowledge/fusion-jobs')
+  return data.items
+}
+
+export async function appendTopicNote(tid: string, text: string, relationId?: string) {
+  const { data } = await api.post<{ note: UserNote; user_notes: UserNote[]; relations: SynthesisRelation[] }>(
+    `/api/knowledge/topic/${encodeURIComponent(tid)}/notes`,
+    { text, relation_id: relationId ?? null },
+  )
+  return data
+}
+
+export async function getConceptPages(q = '') {
+  const { data } = await api.get<{ items: ConceptPageSummary[]; total: number }>(
+    '/api/knowledge/concepts', { params: { q } })
+  return data
+}
+
+export async function getConceptPage(slug: string) {
+  const { data } = await api.get<ConceptPageDetail>(`/api/knowledge/concepts/${encodeURIComponent(slug)}`)
+  return data
+}
+
+export async function patchConceptPage(slug: string, body: {
+  aliases?: string[]; plain_summary?: string; why_it_matters?: string; concrete_example?: string
+  scope_note?: string; definition?: string
+  broader_slugs?: string[]; narrower_slugs?: string[]; related_slugs?: string[]
+}) {
+  const { data } = await api.patch<ConceptPageDetail>(`/api/knowledge/concepts/${encodeURIComponent(slug)}`, body)
+  return data
+}
+
+export async function appendConceptNote(slug: string, text: string) {
+  const { data } = await api.post<{ note: UserNote; user_notes: UserNote[] }>(
+    `/api/knowledge/concepts/${encodeURIComponent(slug)}/notes`, { text })
+  return data
+}
+
+export async function getKnowledgeLint() {
+  const { data } = await api.get<LintReport>('/api/knowledge/lint')
+  return data
+}
+
+export async function getPaperSections(conf: string, pid: string) {
+  const { data } = await api.get<PaperSectionsResponse>(
+    `/api/knowledge/paper-sections/${encodeURIComponent(conf)}/${encodeURIComponent(pid)}`)
+  return data
+}
+
+export async function patchHypothesis(tid: string, idx: number, body: {
+  status: HypothesisStatus; result_note?: string
+}) {
+  const { data } = await api.patch<{ hypotheses: SynthesisHypothesis[] }>(
+    `/api/knowledge/topic/${encodeURIComponent(tid)}/hypothesis/${idx}`, body)
+  return data.hypotheses
+}

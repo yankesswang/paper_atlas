@@ -1,0 +1,1318 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paper Atlas — 頂會論文智能庫</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.0/marked.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"
+  onload="initKatex()"></script>
+<style>
+  /* ── Design tokens ── */
+  :root {
+    --bg:        #080a0f;
+    --surface:   #10151b;
+    --panel:     #151b21;
+    --card:      #1a2229;
+    --card-hover:#202b33;
+    --line:      #27323a;
+    --line2:     #35434d;
+    --txt:       #edf3f1;
+    --txt2:      #a9b8b6;
+    --dim:       #768985;
+    --faint:     #50615f;
+    --acc:       #55c2b6;
+    --acc-glow:  #55c2b628;
+    --acc2:      #75a7d8;
+    --ok:        #2fd9a8;
+    --ok-bg:     #2fd9a81a;
+    --warn:      #f5c542;
+    --warn-bg:   #f5c5421a;
+    --danger:    #f0605a;
+    --r:         10px;
+    --r-sm:      7px;
+    --r-pill:    999px;
+    --sans:      "DM Sans","Noto Sans TC",system-ui,sans-serif;
+    --shadow:    0 2px 12px #00000044;
+    --shadow-lg: 0 8px 32px #00000066;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body {
+    background:var(--bg); color:var(--txt); font-family:var(--sans);
+    font-size:14px; height:100vh; overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  button, input, select { font:inherit; }
+  button:focus-visible, input:focus-visible, select:focus-visible,
+  .tab:focus-visible, .mode:focus-visible, .pcard:focus-visible, .hint-chip:focus-visible {
+    outline:2px solid var(--acc); outline-offset:2px;
+  }
+  ::-webkit-scrollbar { width:5px; height:5px; }
+  ::-webkit-scrollbar-track { background:transparent; }
+  ::-webkit-scrollbar-thumb { background:var(--line2); border-radius:3px; }
+  ::-webkit-scrollbar-thumb:hover { background:var(--faint); }
+
+  /* ── Layout ── */
+  .app { display:grid; grid-template-columns:360px 1fr; height:100vh; }
+
+  /* ── Side panel ── */
+  .side {
+    background:var(--panel);
+    border-right:1px solid var(--line);
+    display:flex; flex-direction:column; min-height:0;
+    position:relative;
+  }
+
+  /* Brand */
+  .brand {
+    padding:20px 20px 16px;
+    display:flex; flex-direction:column; gap:4px;
+    border-bottom:1px solid var(--line);
+    flex-shrink:0;
+  }
+  .brand-row { display:flex; align-items:center; gap:10px; }
+  .brand-icon {
+    width:32px; height:32px; border-radius:8px; flex-shrink:0;
+    background:var(--acc); color:#10201f;
+    display:flex; align-items:center; justify-content:center;
+    font-size:16px; box-shadow:0 2px 8px var(--acc-glow);
+  }
+  .brand h1 {
+    font-size:16px; font-weight:700; letter-spacing:-.2px;
+    color:var(--txt);
+  }
+  .brand-sub {
+    font-size:11.5px; color:var(--dim); letter-spacing:.3px;
+    display:flex; gap:6px; align-items:center; padding-left:42px;
+  }
+  .brand-badge {
+    background:var(--acc-glow); color:var(--acc); border:1px solid #4f8cff22;
+    border-radius:4px; padding:1px 6px; font-size:10px; font-weight:600;
+    letter-spacing:.6px;
+  }
+
+  /* Search */
+  .searchbox { padding:14px 16px 10px; flex-shrink:0; }
+  .search-wrap {
+    position:relative; display:flex; align-items:center;
+    background:var(--card); border:1px solid var(--line2);
+    border-radius:var(--r-pill); transition:border .15s, box-shadow .15s;
+    overflow:hidden;
+  }
+  .search-wrap:focus-within {
+    border-color:var(--acc);
+    box-shadow:0 0 0 3px var(--acc-glow);
+  }
+  .search-icon {
+    padding:0 4px 0 16px; color:var(--faint); font-size:15px;
+    pointer-events:none; flex-shrink:0;
+  }
+  input#q {
+    flex:1; padding:11px 8px; background:transparent; color:var(--txt);
+    font-size:14px; outline:none; border:none;
+    font-family:var(--sans);
+  }
+  input#q::placeholder { color:var(--faint); }
+  .go-btn {
+    height:36px; width:36px; margin:4px; border-radius:var(--r-pill);
+    border:none; cursor:pointer; flex-shrink:0;
+    background:var(--acc);
+    color:#10201f; font-size:14px; font-weight:700;
+    transition:opacity .15s, transform .1s;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .go-btn:hover { opacity:.88; transform:scale(1.04); }
+  .go-btn:active { transform:scale(.96); }
+  .go-btn:disabled { opacity:.35; cursor:wait; transform:none; }
+
+  /* Mode toggle */
+  .modes { display:flex; gap:4px; padding:0 16px 10px; flex-shrink:0; }
+  .mode {
+    flex:1; text-align:center; padding:7px 0; border-radius:8px; cursor:pointer;
+    color:var(--dim); font-size:12.5px; border:1px solid var(--line);
+    user-select:none; transition:all .15s; font-weight:500;
+  }
+  .mode:hover { color:var(--txt2); border-color:var(--line2); }
+  .mode.on {
+    background:var(--acc-glow);
+    color:var(--txt); border-color:var(--acc);
+    box-shadow:0 0 0 1px var(--acc) inset;
+  }
+
+  /* Filter chips */
+  .filter-section {
+    padding:0 16px 12px; flex-shrink:0; border-bottom:1px solid var(--line);
+  }
+  .filter-label {
+    font-size:10.5px; font-weight:600; color:var(--faint);
+    text-transform:uppercase; letter-spacing:.7px;
+    margin-bottom:8px;
+  }
+  .chip-row { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px; }
+  .chip {
+    display:inline-flex; align-items:center; gap:4px;
+    padding:4px 10px; border-radius:var(--r-pill);
+    border:1px solid var(--line2); background:var(--card);
+    color:var(--txt2); font-size:11.5px; cursor:pointer;
+    user-select:none; transition:all .12s; font-weight:500;
+  }
+  .chip input[type=checkbox] { display:none; }
+  .chip:hover { border-color:var(--line2); color:var(--txt); background:var(--card-hover); }
+  .chip.on { background:#4f8cff18; border-color:var(--acc); color:var(--acc); }
+  .chip-dot { width:5px; height:5px; border-radius:50%; background:currentColor; }
+  .filter-row2 { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .fselect {
+    background:var(--card); color:var(--txt2); border:1px solid var(--line2);
+    border-radius:var(--r-sm); padding:5px 8px; font-size:12px; outline:none;
+    cursor:pointer; font-family:var(--sans); transition:border .12s;
+  }
+  .fselect:focus { border-color:var(--acc); }
+  .ftoggle {
+    display:inline-flex; align-items:center; gap:4px;
+    padding:5px 10px; border-radius:var(--r-sm);
+    border:1px solid var(--line2); background:var(--card);
+    color:var(--txt2); font-size:12px; cursor:pointer;
+    user-select:none; transition:all .12s; font-weight:500;
+  }
+  .ftoggle input { display:none; }
+  .ftoggle.on { background:#2fd9a81a; border-color:var(--ok); color:var(--ok); }
+
+  /* Results list */
+  .results { flex:1; overflow-y:auto; padding:10px 12px 24px; min-height:0; }
+
+  .hintbox { padding:20px 12px; }
+  .hint-heading {
+    font-size:11.5px; font-weight:600; color:var(--faint);
+    text-transform:uppercase; letter-spacing:.6px; margin-bottom:12px;
+  }
+  .hint-chips { display:flex; flex-direction:column; gap:6px; }
+  .hint-chip {
+    background:var(--card); border:1px solid var(--line2);
+    border-radius:var(--r); padding:10px 14px;
+    color:var(--txt2); font-size:12.5px; cursor:pointer;
+    line-height:1.5; transition:all .12s;
+    display:flex; align-items:center; gap:8px;
+  }
+  .hint-chip:hover { border-color:var(--acc); color:var(--txt); background:var(--card-hover); }
+  .hint-chip-icon { font-size:14px; flex-shrink:0; }
+
+  .answer {
+    background:var(--card); border:1px solid var(--line2); border-radius:var(--r);
+    padding:16px 18px; margin-bottom:12px; font-size:13.5px; line-height:1.9;
+    max-height:42vh; overflow-y:auto; color:var(--txt2);
+  }
+  .answer p { margin-bottom:.7em; }
+  .answer ul, .answer ol { padding-left:1.4em; margin-bottom:.7em; }
+  .answer li { margin-bottom:.25em; }
+  .answer h1,.answer h2,.answer h3 { color:var(--txt); margin:1em 0 .4em; font-weight:600; }
+  .answer h2 { font-size:15px; color:var(--acc); }
+  .answer h3 { font-size:13.5px; }
+  .answer strong { color:var(--txt); }
+  .answer code { background:var(--surface); padding:2px 6px; border-radius:4px; font-size:12px; color:var(--ok); }
+  .answer pre { background:var(--surface); padding:12px; border-radius:8px; overflow-x:auto; margin:.6em 0; }
+  .answer blockquote { border-left:3px solid var(--acc); padding:2px 12px; color:var(--dim); margin:.6em 0; }
+  .answer table { border-collapse:collapse; margin:6px 0; display:block; overflow-x:auto; }
+  .answer td, .answer th {
+    border:1px solid var(--line); padding:4px 10px; font-size:12.5px;
+  }
+  .answer th { background:var(--surface); color:var(--txt2); }
+  .aggchart { height:110px; margin-bottom:10px; }
+
+  /* Paper cards */
+  .pcard {
+    background:var(--card); border:1px solid var(--line);
+    border-radius:var(--r); padding:12px 14px; margin-bottom:8px;
+    cursor:pointer; transition:border .12s, background .12s, transform .08s;
+    position:relative; overflow:hidden;
+  }
+  .pcard::before {
+    content:''; position:absolute; inset:0 auto 0 0;
+    width:3px; background:transparent; transition:background .12s;
+  }
+  .pcard:hover { border-color:var(--line2); background:var(--card-hover); }
+  .pcard:hover::before { background:var(--acc); }
+  .pcard h4 {
+    font-size:13px; font-weight:600; line-height:1.5;
+    margin-bottom:6px; color:var(--txt);
+  }
+  .insight-row {
+    font-size:11.5px; color:var(--ok); line-height:1.6;
+    margin-bottom:6px; display:flex; gap:5px; align-items:baseline;
+  }
+  .meta { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
+
+  /* Tags */
+  .tag {
+    padding:2px 8px; border-radius:var(--r-pill);
+    border:1px solid var(--line2); font-size:11px; font-weight:500;
+    color:var(--dim);
+  }
+  .tag.oral   { color:var(--warn); border-color:#f5c54228; background:var(--warn-bg); }
+  .tag.spotlight,.tag.highlight { color:#b4a0ff; border-color:#7c5cfc28; background:#7c5cfc14; }
+  .tag.note   { color:var(--ok); border-color:#2fd9a828; background:var(--ok-bg); }
+  .tag.conf   { color:var(--acc); border-color:#4f8cff28; background:#4f8cff0f; }
+  .tag.llm    { color:#f472b6; border-color:#f472b628; background:#f472b60f; }
+  .tag.tech   { color:#22d3ee; border-color:#22d3ee28; background:#22d3ee0f; }
+  .tag.bench  { color:#fb923c; border-color:#fb923c28; background:#fb923c14; }
+  .tag.score  { color:var(--faint); border-color:transparent; font-variant-numeric:tabular-nums; }
+
+  /* ── Main panel ── */
+  .main { display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--bg); }
+
+  /* Tabs */
+  .tabs {
+    display:flex; gap:0; padding:0 20px;
+    border-bottom:1px solid var(--line);
+    background:var(--panel); flex-shrink:0;
+    overflow-x:auto; scrollbar-width:none;
+  }
+  .tabs::-webkit-scrollbar { display:none; }
+  .tab {
+    padding:14px 16px 13px; color:var(--dim); cursor:pointer;
+    font-size:13px; font-weight:500;
+    border-bottom:2px solid transparent;
+    user-select:none; transition:color .12s; white-space:nowrap;
+    display:flex; align-items:center; gap:5px;
+  }
+  .tab:hover { color:var(--txt2); }
+  .tab.on { color:var(--txt); border-bottom-color:var(--acc); }
+  .tab-icon { font-size:14px; }
+  .tab-back { color:var(--acc); }
+  .tab-back:hover { color:var(--acc); opacity:.85; }
+  .tab-back[hidden] { display:none; }
+
+  /* Views */
+  .view { flex:1; min-height:0; position:relative; display:none; }
+  .view.on { display:block; }
+  #mapchart,#statwrap { position:absolute; inset:0; }
+  #statwrap { overflow-y:auto; padding:20px 28px; }
+
+  /* Stats */
+  .statrow { display:flex; gap:12px; margin-bottom:20px; flex-wrap:wrap; }
+  .stat {
+    background:var(--card); border:1px solid var(--line); border-radius:var(--r);
+    padding:16px 22px; min-width:120px; position:relative; overflow:hidden;
+  }
+  .stat::after {
+    content:''; position:absolute; bottom:0; left:0; right:0; height:2px;
+    background:linear-gradient(90deg,var(--acc),var(--acc2)); opacity:.5;
+  }
+  .stat b { font-size:24px; font-weight:700; display:block; margin-bottom:3px; color:var(--txt); }
+  .stat span { color:var(--dim); font-size:11.5px; }
+  .chartbox {
+    background:var(--card); border:1px solid var(--line); border-radius:var(--r);
+    margin-bottom:16px; overflow:hidden;
+  }
+  .chartbox-head {
+    font-size:12px; color:var(--dim); font-weight:600;
+    padding:12px 16px; border-bottom:1px solid var(--line);
+    letter-spacing:.3px;
+  }
+  .chartbox-body { padding:12px; }
+
+  /* Detail view */
+  #detail { position:absolute; inset:0; overflow-y:auto; padding:28px 36px; }
+  .dhead { margin-bottom:4px; }
+  #detail .dhead h2 { font-size:20px; line-height:1.5; margin-bottom:10px; font-weight:700; }
+  .dmeta { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:10px; }
+  .dpath { color:var(--acc); font-size:12px; margin-bottom:6px; }
+  .dauthors { color:var(--dim); font-size:12.5px; margin-bottom:10px; }
+  .dlinks a {
+    color:var(--acc); text-decoration:none; margin-right:16px;
+    font-size:12.5px; font-weight:500;
+  }
+  .dlinks a:hover { text-decoration:underline; }
+  .dsec { margin-top:22px; }
+  .dsec-head {
+    font-size:10.5px; color:var(--dim); text-transform:uppercase;
+    letter-spacing:.9px; margin-bottom:10px; font-weight:600;
+    display:flex; align-items:center; gap:6px;
+  }
+  .dsec-head::after {
+    content:''; flex:1; height:1px; background:var(--line);
+  }
+  .dabs {
+    background:var(--card); border:1px solid var(--line); border-radius:var(--r);
+    padding:16px 18px; line-height:1.85; font-size:13.5px; color:var(--txt2);
+  }
+  .insight-card {
+    background:var(--card); border:1px solid #2fd9a828; border-radius:var(--r);
+    border-left:3px solid var(--ok); padding:16px 18px;
+  }
+  .insight-card strong { color:var(--txt); font-size:14px; line-height:1.6; display:block; margin-bottom:10px; }
+  .insight-meta { color:var(--dim); font-size:12.5px; line-height:1.8; }
+  .insight-meta span { color:var(--txt2); }
+  .notebody {
+    background:var(--card); border:1px solid var(--line); border-radius:var(--r);
+    padding:20px 24px; line-height:1.85; font-size:13.5px; color:var(--txt2);
+  }
+  .notebody h1 { font-size:18px; margin:18px 0 8px; color:var(--txt); }
+  .notebody .notefig { max-width:100%; border-radius:8px; margin:10px 0; display:block; background:#fff; }
+  .notebody h2 { font-size:15px; margin:14px 0 6px; color:var(--acc); }
+  .notebody h3 { font-size:13.5px; margin:10px 0 4px; color:var(--txt); }
+  .notebody table { border-collapse:collapse; margin:10px 0; display:block; overflow-x:auto; }
+  .notebody td,.notebody th { border:1px solid var(--line); padding:5px 12px; font-size:12.5px; }
+  .notebody th { background:var(--surface); color:var(--txt2); }
+  .notebody code { background:var(--surface); padding:2px 6px; border-radius:4px; font-size:12px; color:var(--ok); }
+  .notebody pre { background:var(--surface); padding:14px; border-radius:8px; overflow-x:auto; margin:8px 0; }
+  .notebody blockquote {
+    border-left:3px solid var(--acc); margin:10px 0; padding:4px 14px;
+    color:var(--dim); background:#4f8cff08; border-radius:0 6px 6px 0;
+  }
+  /* KaTeX 渲染失敗時保留的原始 tex */
+  .mx-err { font-family:monospace; font-size:12px; color:var(--dim); }
+  .katex-display { overflow-x:auto; overflow-y:hidden; padding:2px 0; }
+  .relitem {
+    display:flex; justify-content:space-between; gap:12px;
+    padding:10px 14px; background:var(--card); border:1px solid var(--line);
+    border-radius:8px; margin-bottom:7px; cursor:pointer; font-size:13px;
+    transition:border .12s; align-items:center;
+  }
+  .relitem:hover { border-color:var(--line2); }
+  .relitem-title { flex:1; color:var(--txt2); }
+  .relitem-meta { color:var(--faint); white-space:nowrap; font-size:12px; }
+
+  /* Browse view */
+  .browse-pane {
+    position:absolute; inset:0; display:grid; grid-template-columns:240px 1fr;
+  }
+  #fpane {
+    overflow-y:auto; padding:16px 14px;
+    border-right:1px solid var(--line); background:var(--panel);
+  }
+  .facet-group { margin-bottom:20px; }
+  .facet-group-label {
+    font-size:10.5px; font-weight:600; color:var(--faint);
+    text-transform:uppercase; letter-spacing:.6px; margin-bottom:8px;
+  }
+  .facet-item {
+    display:flex; justify-content:space-between; align-items:center;
+    gap:6px; padding:4px 0; cursor:pointer; font-size:12.5px;
+  }
+  .facet-item label { display:flex; gap:6px; align-items:center; cursor:pointer; flex:1; }
+  .facet-item input[type=checkbox] { accent-color:var(--acc); }
+  .facet-count { color:var(--faint); font-size:11.5px; }
+  .browse-main { display:flex; flex-direction:column; min-height:0; }
+  #fbar {
+    padding:12px 20px; border-bottom:1px solid var(--line);
+    display:flex; gap:10px; align-items:center; flex-wrap:wrap;
+    background:var(--panel); flex-shrink:0;
+  }
+  #fbar input#fkw {
+    flex:1; min-width:180px; border-radius:var(--r);
+    border:1px solid var(--line2); background:var(--card);
+    padding:8px 12px; color:var(--txt); outline:none; font-size:13px;
+    transition:border .15s;
+  }
+  #fbar input#fkw:focus { border-color:var(--acc); }
+  #fcount { color:var(--acc); font-size:13px; font-weight:600; }
+  #fresults { flex:1; overflow-y:auto; padding:14px 20px; }
+
+  /* Tree view */
+  .tree-pane {
+    position:absolute; inset:0; display:grid; grid-template-columns:320px 1fr;
+  }
+  #treepane {
+    overflow-y:auto; padding:14px; border-right:1px solid var(--line);
+    background:var(--panel); font-size:13px;
+  }
+  #treepane details summary { padding:4px 0; transition:color .1s; }
+  #treepane details summary:hover { color:var(--txt); }
+  #treepapers { overflow-y:auto; padding:16px 22px; }
+
+  /* Concepts view */
+  .concepts-pane {
+    position:absolute; inset:0; display:grid; grid-template-columns:300px 1fr;
+  }
+  #cpane {
+    overflow-y:auto; padding:14px; border-right:1px solid var(--line);
+    background:var(--panel);
+  }
+  #csearch {
+    width:100%; margin-bottom:10px; border-radius:var(--r);
+    border:1px solid var(--line2); background:var(--card);
+    padding:9px 12px; color:var(--txt); outline:none; font-size:13px;
+    transition:border .15s;
+  }
+  #csearch:focus { border-color:var(--acc); }
+  #cdetail { overflow-y:auto; padding:28px 36px; }
+  .concept-card { padding:10px 12px; }
+  .concept-name { font-size:13px; font-weight:600; margin-bottom:3px; }
+  .concept-insight { font-size:11.5px; color:var(--dim); line-height:1.5; max-height:2.8em; overflow:hidden; }
+
+  /* Empty & Loading */
+  .empty {
+    color:var(--faint); padding:60px 40px; text-align:center;
+    font-size:13px; line-height:1.7;
+  }
+  .empty-icon { font-size:32px; margin-bottom:12px; display:block; opacity:.5; }
+  .spin {
+    display:inline-block; width:14px; height:14px; border:2px solid var(--line2);
+    border-top-color:var(--acc); border-radius:50%; animation:sp 0.8s linear infinite;
+    vertical-align:-2px; margin-right:8px;
+  }
+  @keyframes sp { to { transform:rotate(360deg); } }
+
+  /* Route info pills */
+  .route-info { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:10px; }
+  .rpill {
+    padding:3px 9px; border-radius:var(--r-pill); font-size:11px; font-weight:500;
+    background:var(--card); border:1px solid var(--line2); color:var(--dim);
+  }
+  .rpill.route { color:var(--acc); border-color:#4f8cff28; background:#4f8cff0f; }
+  .rpill.count { color:var(--ok); border-color:#2fd9a828; background:var(--ok-bg); }
+  .rpill.tree  { color:var(--ok); border-color:#2fd9a828; background:var(--ok-bg); }
+
+  /* Responsive workspace */
+  .mobile-bar, .scrim { display:none; }
+  .tabs::before { content:'WORKSPACE'; color:var(--faint); font-size:10px; letter-spacing:1.2px; font-weight:700; align-self:center; margin-right:14px; }
+  .browse-main::before {
+    content:'Paper Atlas / Library'; display:block; padding:20px 20px 0;
+    color:var(--faint); font-size:10px; letter-spacing:1.1px; text-transform:uppercase; font-weight:700;
+  }
+  #fbar::before { content:'論文庫'; color:var(--txt); font-size:17px; font-weight:700; margin-right:6px; }
+  @media (max-width: 860px) {
+    .app { display:block; position:relative; }
+    .side { position:absolute; z-index:20; inset:0 auto 0 0; width:min(360px, 88vw); transform:translateX(-101%); transition:transform .22s ease; box-shadow:var(--shadow-lg); }
+    .side.open { transform:translateX(0); }
+    .main { height:calc(100vh - 52px); }
+    .mobile-bar { display:flex; height:52px; align-items:center; gap:12px; padding:0 14px; border-bottom:1px solid var(--line); background:var(--panel); }
+    .mobile-bar button { width:32px; height:32px; border:1px solid var(--line2); border-radius:7px; color:var(--txt); background:var(--card); cursor:pointer; }
+    .mobile-title { font-weight:700; font-size:14px; }
+    .scrim { position:fixed; z-index:19; inset:0; background:#0009; }
+    .scrim.on { display:block; }
+    .tabs { padding:0 12px; }
+    .tabs::before { display:none; }
+    #statwrap, #detail, #cdetail { padding:20px 16px; }
+    .browse-pane { grid-template-columns:1fr; }
+    #fpane { display:none; }
+    .browse-main::before { padding:16px 16px 0; }
+    #fbar { padding:10px 16px; }
+    #fbar::before { display:none; }
+    .tree-pane, .concepts-pane { grid-template-columns:1fr; }
+    #treepane, #cpane { max-height:40%; border-right:0; border-bottom:1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<div class="mobile-bar"><button id="menuToggle" aria-label="開啟搜尋與篩選">☰</button><span class="mobile-title">Paper Atlas</span><span style="margin-left:auto;color:var(--dim);font-size:11px">Research workspace</span></div>
+<div class="scrim" id="scrim"></div>
+<div class="app">
+  <!-- ══ Left Panel ══ -->
+  <aside class="side">
+
+    <!-- Brand -->
+    <div class="brand">
+      <div class="brand-row">
+        <div class="brand-icon">✦</div>
+        <h1>Paper Atlas</h1>
+      </div>
+      <div class="brand-sub">
+        頂會論文智能庫
+        <span class="brand-badge" id="brandsub">LOCAL · 23K PAPERS</span>
+      </div>
+    </div>
+
+    <!-- Search -->
+    <div class="searchbox">
+      <div class="search-wrap">
+        <span class="search-icon">⌕</span>
+        <input id="q" type="text" placeholder="問問題或找論文… (Enter 送出)">
+        <button id="go" class="go-btn" title="送出">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+            <path d="M2 7h10M8 3l4 4-4 4" stroke="currentColor" stroke-width="1.8"
+              stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mode -->
+    <div class="modes">
+      <div class="mode on" data-m="ask" tabindex="0" role="button">💬 智能問答</div>
+      <div class="mode" data-m="search" tabindex="0" role="button">⚡ 語意檢索</div>
+    </div>
+
+    <!-- Filters -->
+    <div class="filter-section">
+      <div class="filter-label">會議篩選</div>
+      <div class="chip-row">
+        <label class="chip on"><input type="checkbox" class="cf" value="icml2026" checked><span class="chip-dot"></span>ICML</label>
+        <label class="chip on"><input type="checkbox" class="cf" value="neurips2025" checked><span class="chip-dot"></span>NeurIPS</label>
+        <label class="chip on"><input type="checkbox" class="cf" value="iclr2026" checked><span class="chip-dot"></span>ICLR</label>
+        <label class="chip on"><input type="checkbox" class="cf" value="cvpr2026" checked><span class="chip-dot"></span>CVPR</label>
+        <label class="chip on"><input type="checkbox" class="cf" value="akbc" checked><span class="chip-dot"></span>AKBC</label>
+      </div>
+      <div class="filter-row2">
+        <select id="ftype" class="fselect">
+          <option value="">全部形式</option>
+          <option>oral</option><option>spotlight</option>
+          <option>highlight</option><option>poster</option>
+          <option>findings</option><option>workshop</option>
+        </select>
+        <select id="ftopk" class="fselect">
+          <option>10</option><option>20</option><option selected>15</option><option>50</option>
+        </select>
+        <label class="ftoggle" id="fllm-wrap">
+          <input type="checkbox" id="fllm">LLM
+        </label>
+        <label class="ftoggle" id="fnote-wrap">
+          <input type="checkbox" id="fnote">📝 筆記
+        </label>
+      </div>
+    </div>
+
+    <!-- Results -->
+    <div class="results" id="results">
+      <div class="hintbox">
+        <div class="hint-heading">試試看</div>
+        <div class="hint-chips">
+          <div class="hint-chip"><span class="hint-chip-icon">📊</span>有哪些 KV cache 壓縮的論文？總共幾篇？</div>
+          <div class="hint-chip"><span class="hint-chip-icon">🧠</span>LLM agent memory 的最新方法</div>
+          <div class="hint-chip"><span class="hint-chip-icon">⚡</span>比較 test-time scaling 與 speculative decoding</div>
+          <div class="hint-chip"><span class="hint-chip-icon">🎯</span>ICML 有幾篇 RAG 相關的 oral？</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ══ Main Panel ══ -->
+  <main class="main">
+
+    <!-- Tabs -->
+    <div class="tabs">
+      <div class="tab tab-back" id="backBtn" role="button" tabindex="0"
+        title="回上一頁" aria-label="回上一頁" hidden><span class="tab-icon">←</span> 上一頁</div>
+      <div class="tab on" data-v="browse"><span class="tab-icon">⊞</span> 篩選瀏覽</div>
+      <div class="tab" data-v="map"><span class="tab-icon">◉</span> 研究地圖</div>
+      <div class="tab" data-v="tree"><span class="tab-icon">⋮</span> 分類樹</div>
+      <div class="tab" data-v="concepts"><span class="tab-icon">◈</span> 概念整合</div>
+      <div class="tab" data-v="stats"><span class="tab-icon">≡</span> 統計全景</div>
+      <div class="tab" data-v="detail"><span class="tab-icon">□</span> 論文詳情</div>
+    </div>
+
+    <!-- Browse -->
+    <div class="view on" id="v-browse">
+      <div class="browse-pane">
+        <div id="fpane"><div class="empty"><span class="empty-icon">⏳</span>載入篩選器…</div></div>
+        <div class="browse-main">
+          <div id="fbar">
+            <input id="fkw" type="text" placeholder="標題 / 摘要關鍵詞…">
+            <span style="color:var(--dim);font-size:12px">排序</span>
+            <select id="fsort" class="fselect">
+              <option value="conf">會議</option>
+              <option value="type">形式 (oral 優先)</option>
+              <option value="year">年度 (新→舊)</option>
+              <option value="title">標題</option>
+            </select>
+            <span id="fcount"></span>
+            <button id="fcsv" class="ftoggle" style="margin-left:auto"
+              onclick="downloadBrowseCsv()" title="依目前篩選條件下載完整論文清單為 CSV">⬇ 下載 CSV</button>
+          </div>
+          <div id="fresults"><div class="empty"><span class="empty-icon">🔍</span>選擇篩選條件</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Map -->
+    <div class="view" id="v-map"><div id="mapchart"></div></div>
+
+    <!-- Tree -->
+    <div class="view" id="v-tree">
+      <div class="tree-pane">
+        <div id="treepane"><div class="empty"><span class="empty-icon">⏳</span>載入中…</div></div>
+        <div id="treepapers"><div class="empty"><span class="empty-icon">👈</span>點左側節點看論文</div></div>
+      </div>
+    </div>
+
+    <!-- Concepts -->
+    <div class="view" id="v-concepts">
+      <div class="concepts-pane">
+        <div id="cpane">
+          <input id="csearch" type="text" placeholder="篩選概念…">
+          <div id="clist"><div class="empty"><span class="empty-icon">⏳</span>載入中…</div></div>
+        </div>
+        <div id="cdetail"><div class="empty"><span class="empty-icon">👈</span>點左側概念<br>看共識 / 分歧 / 演進 / 相關概念</div></div>
+      </div>
+    </div>
+
+    <!-- Stats -->
+    <div class="view" id="v-stats"><div id="statwrap"><div class="empty"><span class="empty-icon">⏳</span>載入中…</div></div></div>
+
+    <!-- Detail -->
+    <div class="view" id="v-detail">
+      <div id="detail">
+        <div class="empty"><span class="empty-icon">📄</span>在地圖上點一個點<br>或從左欄結果點開一篇論文</div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const PALETTE = ['#4f8cff','#7c5cfc','#2fd9a8','#f5c542','#f0605a','#22d3ee',
+  '#f472b6','#84cc16','#fb923c','#94a3b8','#e879f9','#14b8a6','#facc15','#818cf8'];
+let mode = 'ask', mapChart = null, mapData = [], topicColor = {}, hiKeys = null;
+
+/* ── KaTeX ── */
+// katex.min.js 用 defer 載入。若在載入完成前就 openDetail/go,直接 return 會永不補渲染 →
+// 公式不顯示。改用 pending 佇列:lib 未就緒時把元素排隊,onload 後補跑。
+let _katexReady = false;
+const _katexPending = [];
+function initKatex() {
+  _katexReady = true;
+  while (_katexPending.length) renderMath(_katexPending.shift());
+}
+
+/* marked 會把 $...$ 內的 LaTeX 當 Markdown 破壞(底線→斜體、\ 被吃、跨行公式被切)。
+   對策:parse 前先把數學片段換成純字母數字占位符(marked 不會動它),
+   parse 後把占位符換成 <span class="mx">(tex 經 HTML 轉義存在文字節點,
+   所以公式裡的 < > & 不會炸掉 innerHTML),最後 renderMath() 逐顆渲染。 */
+function mdWithMath(src) {
+  if (!src) return '';
+  const store = [];
+  const stash = (tex, display) => {
+    // 純字母數字 token:marked 不會當它是語法、不插標籤、不轉義
+    const key = 'zZmathZz' + store.length + 'zZendZz';
+    store.push({ tex, display });
+    return key;
+  };
+  // 順序重要:先長 delimiter,再短的;display 先於 inline
+  let s = src
+    .replace(/\$\$([\s\S]+?)\$\$/g, (_, m) => stash(m, true))
+    .replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => stash(m, true))
+    .replace(/\\\(([\s\S]+?)\\\)/g, (_, m) => stash(m, false))
+    // inline $...$:不跨行、避免把貨幣誤判(首尾非空白;\$ 是轉義貨幣符號,不當 delimiter)
+    .replace(/(?<!\\)\$(?!\s)([^$\n]+?)(?<![\s\\])\$/g, (_, m) => stash(m, false));
+  let html = marked.parse(s);
+  // 還原:占位符可能被 marked 包進 <p> 但字串本身不變
+  html = html.replace(/zZmathZz(\d+)zZendZz/g, (_, i) => {
+    const { tex, display } = store[+i];
+    const esc = tex.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return `<span class="mx" data-d="${display ? 1 : 0}">${esc}</span>`;
+  });
+  return html;
+}
+// LLM 生成筆記常見的 LaTeX 筆誤,渲染失敗時先嘗試自動修正再重試
+function texFixup(tex) {
+  return tex
+    // \text{tool_calls} → \text{tool\_calls}(text mode 的底線必須轉義)
+    .replace(/(\\(?:text|texttt|textbf|textit|textsf|mathrm|operatorname)\{[^{}]*\})/g,
+      seg => seg.replace(/\\_/g, '\x00').replace(/_/g, '\\_').replace(/\x00/g, '\\_'));
+}
+function renderMath(el) {
+  if (!el) return;
+  // lib 尚未就緒:排隊,等 initKatex()(katex.min.js onload)後補渲染
+  if (!_katexReady || typeof katex === 'undefined') {
+    if (!_katexPending.includes(el)) _katexPending.push(el);
+    return;
+  }
+  // 逐顆渲染 + 各自 try/catch:throwOnError:false 只擋 ParseError,
+  // 執行期錯誤(如 \textbf{\texttt{}} 的 "Font metrics not found: Typewriter-Bold")
+  // 照樣會 throw——若用 auto-render 整批跑,一顆壞公式會讓其後全部公式不渲染。
+  el.querySelectorAll('span.mx').forEach(n => {
+    const tex = n.textContent;
+    const opts = strictErr => ({
+      displayMode: n.dataset.d === '1',
+      throwOnError: strictErr,
+      strict: 'ignore',
+    });
+    try { katex.render(tex, n, opts(true)); }
+    catch (e1) {
+      try { katex.render(texFixup(tex), n, opts(true)); }
+      catch (e2) {
+        // 修不了:紅字顯示錯誤位置;連這都 throw(字型錯誤)就保留原始 tex
+        try { katex.render(tex, n, opts(false)); }
+        catch (e3) { n.classList.add('mx-err'); }
+      }
+    }
+    n.classList.remove('mx');
+  });
+}
+
+/* ── Chip toggle sync ── */
+document.querySelectorAll('.chip input[type=checkbox]').forEach(cb => {
+  cb.addEventListener('change', () =>
+    cb.closest('.chip').classList.toggle('on', cb.checked));
+});
+['fllm','fnote'].forEach(id => {
+  const cb = $(id);
+  const wrap = $(id + '-wrap');
+  cb.addEventListener('change', () => wrap.classList.toggle('on', cb.checked));
+});
+
+/* ── Mode / Tab switching ── */
+document.querySelectorAll('.mode').forEach(m => {
+  const select = () => {
+  document.querySelectorAll('.mode').forEach(x => x.classList.remove('on'));
+  m.classList.add('on'); mode = m.dataset.m;
+  };
+  m.onclick = select;
+  m.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(); } };
+});
+document.querySelectorAll('.tab').forEach(t => {
+  t.onclick = () => showView(t.dataset.v);
+  t.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showView(t.dataset.v); } };
+});
+let mapInited = false, curView = 'browse';
+const viewHistory = [];  // 導覽歷史堆疊(不含當前視圖)
+function showView(v, push = true) {
+  // 記錄來源視圖:切到不同視圖時,把當前視圖壓入歷史(供「回上一頁」)
+  if (push && v !== curView) viewHistory.push(curView);
+  curView = v;
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.dataset.v === v));
+  document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === 'v-' + v));
+  if (v === 'map') {
+    if (!mapInited) { mapInited = true; initMap(); }
+    else if (mapChart) mapChart.resize();
+  }
+  $('backBtn').hidden = viewHistory.length === 0;
+  closeDrawer();
+}
+function goBack() {
+  if (!viewHistory.length) return;
+  showView(viewHistory.pop(), false);  // 回退不再壓入歷史
+}
+$('backBtn').onclick = goBack;
+$('backBtn').onkeydown = e => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goBack(); }
+};
+
+/* ── Mobile drawer ── */
+const side = document.querySelector('.side');
+const scrim = $('scrim');
+function closeDrawer() { side.classList.remove('open'); scrim.classList.remove('on'); }
+function toggleDrawer() { side.classList.toggle('open'); scrim.classList.toggle('on'); }
+$('menuToggle').onclick = toggleDrawer;
+scrim.onclick = closeDrawer;
+
+/* ── Hint chips ── */
+document.querySelectorAll('.hint-chip').forEach(c => c.onclick = () => {
+  $('q').value = c.querySelector(':not(.hint-chip-icon)').textContent.trim();
+  go();
+});
+
+/* ── 研究地圖 ── */
+async function initMap() {
+  const d = await (await fetch('/api/map')).json();
+  mapData = d.points;
+  const topics = [...new Set(mapData.map(p => p[4]))];
+  topics.forEach((t, i) => topicColor[t] = PALETTE[i % PALETTE.length]);
+  mapChart = echarts.init($('mapchart'), null, {renderer: 'canvas'});
+  renderMap();
+  mapChart.on('click', p => { if (p.data) openDetail(p.data[2], p.data[6]); });
+  new ResizeObserver(() => mapChart.resize()).observe($('mapchart'));
+}
+function renderMap() {
+  const dim = hiKeys !== null;
+  mapChart.setOption({
+    backgroundColor: 'transparent',
+    tooltip: {
+      formatter: p =>
+        `<b>${p.data[5]}</b><br>${p.data[2].toUpperCase()} · ${p.data[3]} · ${p.data[4]}` +
+        (p.data[7] ? ' · 📝' : ''),
+      confine: true,
+      backgroundColor: '#161b27', borderColor: '#1e2535',
+      textStyle: { color: '#dde3f0', fontSize: 12 },
+      extraCssText: 'border-radius:8px; box-shadow:0 4px 20px #00000066;'
+    },
+    legend: {
+      type: 'scroll', bottom: 8,
+      textStyle: { color: '#6b7591', fontSize: 11 },
+      pageTextStyle: { color: '#6b7591' },
+      inactiveColor: '#2a3349'
+    },
+    xAxis: { show: false, min: -2, max: 102 },
+    yAxis: { show: false, min: -2, max: 102 },
+    series: Object.keys(topicColor).map(t => ({
+      name: t, type: 'scatter', symbolSize: dim ? 3 : 4, large: true, largeThreshold: 500,
+      itemStyle: { color: topicColor[t], opacity: dim ? 0.05 : 0.6 },
+      data: mapData.filter(p => p[4] === t),
+    })).concat(dim ? [{
+      name: '命中', type: 'scatter', symbolSize: 10, zlevel: 2,
+      itemStyle: { color: '#fff', borderColor: '#4f8cff', borderWidth: 2, opacity: 1 },
+      data: mapData.filter(p => hiKeys.has(p[2] + ':' + p[6])),
+    }] : []),
+  }, { notMerge: true });
+}
+
+/* ── 統計全景 ── */
+async function initStats() {
+  const s = await (await fetch('/api/stats')).json();
+  const w = $('statwrap');
+  w.innerHTML = `
+    <div class="statrow">
+      <div class="stat"><b>${s.total.toLocaleString()}</b><span>論文總數</span></div>
+      ${Object.entries(s.by_conf).map(([k, v]) =>
+        `<div class="stat"><b>${v.toLocaleString()}</b><span>${k}</span></div>`).join('')}
+      <div class="stat"><b>${s.llm_related.toLocaleString()}</b><span>LLM 相關</span></div>
+      <div class="stat"><b>${s.with_note.toLocaleString()}</b><span>📝 深度筆記</span></div>
+    </div>
+    <div class="chartbox">
+      <div class="chartbox-head">主題 × 會議 分佈 (點擊格子過濾左欄檢索)</div>
+      <div class="chartbox-body"><div id="treemap" style="height:360px"></div></div>
+    </div>
+    <div class="chartbox">
+      <div class="chartbox-head">發表形式分佈</div>
+      <div class="chartbox-body"><div id="typebar" style="height:180px"></div></div>
+    </div>`;
+  const tm = echarts.init($('treemap'));
+  tm.setOption({
+    tooltip: {
+      backgroundColor: '#161b27', borderColor: '#1e2535',
+      textStyle: { color: '#dde3f0', fontSize: 12 },
+      extraCssText: 'border-radius:8px;'
+    },
+    series: [{
+      type: 'treemap', roam: false, nodeClick: false,
+      breadcrumb: { show: false },
+      label: { fontSize: 12, color: '#fff' },
+      upperLabel: { show: true, height: 22, fontSize: 12, color: '#dde3f0' },
+      itemStyle: { borderColor: '#080a0f', gapWidth: 2 },
+      levels: [{ itemStyle: { gapWidth: 3 } }, { colorSaturation: [0.3, 0.6] }],
+      data: Object.entries(s.by_topic).map(([t, confs], i) => ({
+        name: t, color: [PALETTE[i % PALETTE.length]],
+        children: Object.entries(confs).map(([c, n]) => ({ name: c, value: n })),
+      })),
+    }],
+  });
+  const tb = echarts.init($('typebar'));
+  tb.setOption({
+    grid: { left: 80, right: 50, top: 8, bottom: 22 },
+    xAxis: {
+      type: 'value',
+      axisLabel: { color: '#6b7591', fontSize: 11 },
+      splitLine: { lineStyle: { color: '#1e2535' } }
+    },
+    yAxis: {
+      type: 'category', data: Object.keys(s.by_type),
+      axisLabel: { color: '#9aa3bc', fontSize: 11 }
+    },
+    series: [{
+      type: 'bar', data: Object.values(s.by_type), barWidth: 14,
+      itemStyle: {
+        borderRadius: [0, 4, 4, 0],
+        color: { type: 'linear', x: 0, y: 0, x2: 1, y2: 0,
+          colorStops: [{ offset: 0, color: '#4f8cff' }, { offset: 1, color: '#7c5cfc' }] }
+      },
+      label: { show: true, position: 'right', color: '#6b7591', fontSize: 11 }
+    }],
+    tooltip: {
+      backgroundColor: '#161b27', borderColor: '#1e2535',
+      textStyle: { color: '#dde3f0' }
+    },
+  });
+  new ResizeObserver(() => { tm.resize(); tb.resize(); }).observe(w);
+}
+
+/* ── Paper card HTML ── */
+function cardHTML(h, n) {
+  return `<div class="pcard" tabindex="0" role="button" aria-label="開啟 ${h.title.replace(/"/g, '&quot;')}" onclick="openDetail('${h.conf}','${h.id}')" onkeydown="if(event.key==='Enter'||event.key===' ')openDetail('${h.conf}','${h.id}')">
+    <h4>${n != null ? `<span style="color:var(--faint);font-weight:400">[${n}]</span> ` : ''}${h.title}</h4>
+    ${h.insight ? `<div class="insight-row">💡 ${h.insight}</div>` : ''}
+    <div class="meta">
+      <span class="tag conf">${h.venue}</span>
+      <span class="tag ${h.type}">${h.type}</span>
+      ${h.note_path ? '<span class="tag note">📝 筆記</span>' : ''}
+      ${(h.benchmarks || []).map(b => `<span class="tag bench">🎯 ${b}</span>`).join('')}
+      ${h.llm_related === 'yes' ? '<span class="tag llm">LLM</span>' : ''}
+      ${(h.tech_tags || []).slice(0,3).map(t => `<span class="tag tech">${t}</span>`).join('')}
+      <span style="color:var(--faint);font-size:11px">${(h.topic || '').split('->')[0]}</span>
+      ${h.score ? `<span class="tag score">cos ${h.score}</span>` : ''}
+    </div>
+  </div>`;
+}
+
+/* ── Search / Ask ── */
+async function go() {
+  const q = $('q').value.trim();
+  if (!q) return;
+  $('go').disabled = true;
+  $('results').innerHTML = `<div style="padding:20px 12px;color:var(--dim);font-size:13px">
+    <span class="spin"></span>${mode === 'ask' ? '路由 → 檢索 → 生成中…' : '語意檢索中…'}</div>`;
+  const body = {
+    query: q,
+    confs: [...document.querySelectorAll('.cf:checked')].map(c => c.value),
+    types: $('ftype').value ? [$('ftype').value] : null,
+    llm_only: $('fllm').checked, topk: +$('ftopk').value,
+  };
+  try {
+    const r = await fetch('/api/' + mode, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const d = await r.json();
+    if (d.error) throw new Error(d.error);
+    let hits = mode === 'search' ? d.results : d.sources;
+    if ($('fnote').checked) hits = hits.filter(h => h.note_path);
+    hiKeys = new Set(hits.map(h => h.conf + ':' + h.id));
+    renderMap();
+    let html = '';
+    if (mode === 'ask') {
+      const routeInfo = d.route ? `<div class="route-info">
+        <span class="rpill route">路由：${d.route}</span>
+        ${d.total != null ? `<span class="rpill count">全庫匹配 ${d.total} 篇</span>` : ''}
+        ${(d.keywords || []).map(k => `<span class="rpill">${k}</span>`).join('')}
+        ${(d.tree_paths || []).map(p => `<span class="rpill tree">🌳 ${p}</span>`).join('')}
+      </div>` : '';
+      html = routeInfo +
+        (d.total != null ? '<div class="aggchart" id="aggchart"></div>' : '') +
+        `<div class="answer">${mdWithMath(d.answer)}</div>`;
+    }
+    html += hits.map((h, i) => cardHTML(h, mode === 'ask' ? i + 1 : null)).join('') ||
+      '<div class="empty"><span class="empty-icon">🔍</span>沒有結果</div>';
+    $('results').innerHTML = html;
+    renderMath($('results'));
+    if (mode === 'ask' && d.total != null && $('aggchart')) {
+      const byConf = {};
+      (d.sources || []).forEach(h => byConf[h.venue] = (byConf[h.venue] || 0) + 1);
+      const c = echarts.init($('aggchart'));
+      c.setOption({
+        grid: { left: 80, right: 24, top: 4, bottom: 18 },
+        xAxis: {
+          type: 'value', axisLabel: { color: '#6b7591', fontSize: 10 },
+          splitLine: { lineStyle: { color: '#1e2535' } }
+        },
+        yAxis: { type: 'category', data: Object.keys(byConf), axisLabel: { color: '#9aa3bc', fontSize: 10 } },
+        series: [{
+          type: 'bar', data: Object.values(byConf), barWidth: 10,
+          itemStyle: { borderRadius: [0, 3, 3, 0], color: '#7c5cfc' },
+          label: { show: true, position: 'right', color: '#6b7591', fontSize: 10 }
+        }]
+      });
+    }
+  } catch (e) {
+    $('results').innerHTML = `<div class="empty"><span class="empty-icon">⚠️</span>${e.message}</div>`;
+  }
+  $('go').disabled = false;
+}
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+$('go').onclick = go;
+
+/* ── 論文詳情 ── */
+async function openDetail(conf, id) {
+  showView('detail');
+  $('detail').innerHTML = '<div class="empty"><span class="spin"></span>載入中…</div>';
+  const d = await (await fetch(`/api/paper?conf=${conf}&id=${id}`)).json();
+  if (d.error) { $('detail').innerHTML = `<div class="empty">${d.error}</div>`; return; }
+  let noteHtml = '';
+  if (d.note_md) {
+    const md = d.note_md.replace(/^---[\s\S]*?---\n/, '')
+      .replace(/!\[\[([^\]]+)\]\]/g, (_, f) =>
+        `<img class="notefig" src="/figs/${encodeURIComponent(f.trim())}" alt="${f}" loading="lazy">`)
+      .replace(/\[\[([^\]]+)\]\]/g, '$1')
+      .replace(/<!--[\s\S]*?-->/g, '');
+    noteHtml = `<div class="dsec">
+      <div class="dsec-head">📝 深度筆記</div>
+      <div class="notebody">${mdWithMath(md)}</div>
+    </div>`;
+  }
+  $('detail').innerHTML = `
+    <div class="dhead">
+      <h2>${d.title}</h2>
+      <div class="dmeta">
+        <span class="tag conf">${d.venue}</span>
+        <span class="tag ${d.type}">${d.type}</span>
+        ${d.llm_related === 'yes' ? '<span class="tag llm">LLM</span>' : ''}
+        ${d.topic ? `<span style="color:var(--faint);font-size:12px">${d.topic}</span>` : ''}
+      </div>
+      ${d.path ? `<div class="dpath">🌳 ${d.path}</div>` : ''}
+      ${d.authors ? `<div class="dauthors">${d.authors}</div>` : ''}
+      <div class="dlinks">
+        ${d.url ? `<a href="${d.url}" target="_blank">OpenReview / 官方頁 ↗</a>` : ''}
+        ${d.pdf_url ? `<a href="${d.pdf_url}" target="_blank">PDF ↗</a>` : ''}
+      </div>
+    </div>
+    ${d.insight ? `
+    <div class="dsec">
+      <div class="dsec-head">💡 Key Insight</div>
+      <div class="insight-card">
+        <strong>${d.insight}</strong>
+        <div class="insight-meta">
+          方法：<span>${d.method || '—'}</span><br>
+          機制：<span>${d.mechanism || '—'}</span><br>
+          佐證：<span>${d.evidence || '—'}</span><br>
+          可遷移：<span>${d.applicable || '—'}</span>
+        </div>
+      </div>
+    </div>` : ''}
+    <div class="dsec">
+      <div class="dsec-head">Abstract</div>
+      <div class="dabs">${d.abstract || '(無摘要)'}</div>
+    </div>
+    ${noteHtml}
+    <div class="dsec">
+      <div class="dsec-head">🔗 相關論文 (向量近鄰)</div>
+      ${(d.related || []).map(r => `
+        <div class="relitem" onclick="openDetail('${r.conf}','${r.id}')">
+          <span class="relitem-title">${r.note ? '📝 ' : ''}${r.title}</span>
+          <span class="relitem-meta">${r.venue} ${r.type} · ${r.score}</span>
+        </div>`).join('')}
+    </div>`;
+  renderMath($('detail'));
+}
+
+/* ── 分類樹 ── */
+async function initTree() {
+  const d = await (await fetch('/api/tree')).json();
+  if (!d.tree || !d.tree.length) {
+    $('treepane').innerHTML = '<div class="empty"><span class="empty-icon">🌱</span>分類樹建置中，稍後刷新</div>';
+    return;
+  }
+  const render = ns => ns.sort((a, b) => b.count - a.count).map(n => {
+    const kids = (n.children || []).length;
+    return `<details ${kids ? '' : 'open'} style="margin:2px 0 2px 10px">
+      <summary style="cursor:pointer;color:var(--txt2);list-style:${kids ? 'revert' : 'none'};padding:3px 0">
+        <span onclick="event.preventDefault();loadNode('${n.id}','${n.name.replace(/'/g, '')}')"
+              style="cursor:pointer;transition:color .1s" onmouseenter="this.style.color='var(--txt)'"
+              onmouseleave="this.style.color=''">
+          ${n.name} <span style="color:var(--faint)">(${n.count})</span>
+        </span>
+      </summary>
+      ${kids ? render(n.children) : ''}
+    </details>`;
+  }).join('');
+  $('treepane').innerHTML = render(d.tree);
+}
+async function loadNode(id, name) {
+  $('treepapers').innerHTML = '<div class="empty"><span class="spin"></span>載入中…</div>';
+  const d = await (await fetch('/api/node?id=' + id)).json();
+  $('treepapers').innerHTML =
+    `<h3 style="margin-bottom:14px;font-size:15px;font-weight:600">${name} — <span style="color:var(--acc)">${d.papers.length}</span> 篇</h3>` +
+    d.papers.map(h => cardHTML(h)).join('');
+}
+
+/* ── 概念整合 ── */
+let allConcepts = [];
+const REL_LABEL = { builds_on: '建立於', competes: '競爭', refutes: '反駁', applies: '應用', subtopic: '子主題' };
+const REL_COLOR = { builds_on: '#4f8cff', competes: '#f5c542', refutes: '#f0605a', applies: '#2fd9a8', subtopic: '#7c5cfc' };
+async function initConcepts() {
+  const d = await (await fetch('/api/concepts')).json();
+  allConcepts = d.concepts || [];
+  if (!allConcepts.length) {
+    $('clist').innerHTML = '<div class="empty"><span class="empty-icon">🌱</span>概念層建置中，稍後刷新</div>';
+    return;
+  }
+  renderCList(allConcepts);
+  $('csearch').oninput = e => {
+    const q = e.target.value.toLowerCase();
+    renderCList(allConcepts.filter(c =>
+      c.name.toLowerCase().includes(q) || (c.key_insight || '').toLowerCase().includes(q)));
+  };
+}
+function renderCList(cs) {
+  $('clist').innerHTML = cs.slice(0, 300).map(c =>
+    `<div class="pcard concept-card" onclick="openConcept('${c.node_id}')">
+      <div class="concept-name">${c.name} <span style="color:var(--faint);font-weight:400">(${c.size})</span></div>
+      <div class="concept-insight">${c.key_insight || ''}</div>
+    </div>`).join('');
+}
+async function openConcept(id) {
+  $('cdetail').innerHTML = '<div class="empty"><span class="spin"></span>載入中…</div>';
+  const c = await (await fetch('/api/concept?id=' + id)).json();
+  if (c.error) { $('cdetail').innerHTML = '<div class="empty">概念資料未就緒</div>'; return; }
+  const box = (icon, label, txt, color) => txt && txt !== '尚無明顯共識' && txt !== '方向一致' ?
+    `<div class="dsec">
+      <div class="dsec-head">${icon} ${label}</div>
+      <div class="dabs"${color ? ` style="border-left:3px solid ${color}"` : ''}>${txt}</div>
+    </div>` : '';
+  const rels = (c.relations || []).map(e => {
+    const other = e.a === c.node_id ? e.b_name : e.a_name;
+    const otherId = e.a === c.node_id ? e.b : e.a;
+    return `<div class="relitem" onclick="openConcept('${otherId}')">
+      <span class="relitem-title">
+        <span class="tag" style="color:${REL_COLOR[e.type]};border-color:${REL_COLOR[e.type]}44;margin-right:6px">
+          ${REL_LABEL[e.type] || e.type}
+        </span>${other}
+      </span>
+      <span class="relitem-meta">${e.note || ''}</span>
+    </div>`;
+  }).join('') || '<div style="color:var(--faint);padding:10px 0">（暫無概念關係）</div>';
+  $('cdetail').innerHTML = `
+    <div class="dhead">
+      <h2>◈ ${c.name}</h2>
+      <div style="color:var(--dim);font-size:12px;margin-bottom:12px">
+        ${c.path || ''} · ${c.size} 篇 · ${(c.confs || []).join(' / ')}
+      </div>
+    </div>
+    <div class="dsec">
+      <div class="dsec-head">💡 上位洞見（跨論文合成）</div>
+      <div class="insight-card"><strong>${c.key_insight}</strong></div>
+    </div>
+    ${box('🤝', '共識', c.consensus)}
+    ${box('⚔️', '路線分歧', c.divergence, '#f5c542')}
+    ${box('📈', '演進趨勢', c.evolution)}
+    <div class="dsec">
+      <div class="dsec-head">🔗 相關概念</div>
+      ${rels}
+    </div>
+    <div class="dsec">
+      <div class="dsec-head">📄 成員論文 (${(c.papers_detail || []).length})</div>
+      ${(c.papers_detail || []).slice(0, 40).map(h => cardHTML(h)).join('')}
+    </div>`;
+}
+
+/* ── 篩選瀏覽 ── */
+const fstate = {
+  confs: new Set(), types: new Set(), topics: new Set(), tech_tags: new Set(),
+  benchmarks: new Set(),
+  llm: false, note: false, note_status: '', kw: '', sort: 'conf', offset: 0
+};
+async function initBrowse() {
+  const f = await (await fetch('/api/facets')).json();
+  $('brandsub').textContent = `LOCAL · ${f.total.toLocaleString()} PAPERS`;
+  const group = (title, key, items) => {
+    if (!items || !items.length) return '';
+    return `<div class="facet-group">
+      <div class="facet-group-label">${title}</div>
+      ${items.map(it => `<div class="facet-item">
+        <label>
+          <input type="checkbox" data-k="${key}" value="${it.v}"> ${it.v}
+        </label>
+        <span class="facet-count">${it.n}</span>
+      </div>`).join('')}
+    </div>`;
+  };
+  const hasTags = f.tech_tags && f.tech_tags.length > 0;
+  $('fpane').innerHTML =
+    group('評測基準', 'benchmarks', f.benchmarks || []) +
+    group('技術標籤', 'tech_tags', f.tech_tags || []) +
+    group('會議 / 年份', 'confs', f.confs) +
+    group('發表形式', 'types', f.types) +
+    group('主題領域', 'topics', f.topics) +
+    `<div class="facet-group">
+      <div class="facet-group-label">筆記狀態</div>
+      <div class="facet-item"><label><input type="radio" name="nstatus" value="" checked> 全部</label></div>
+      <div class="facet-item"><label><input type="radio" name="nstatus" value="noted"> 📝 完整筆記</label><span class="facet-count">${(f.note_status||{}).noted||0}</span></div>
+      <div class="facet-item"><label><input type="radio" name="nstatus" value="insight"> 💡 有洞見·無筆記</label><span class="facet-count">${(f.note_status||{}).insight||0}</span></div>
+      <div class="facet-item"><label><input type="radio" name="nstatus" value="abstract"> 📄 僅 abstract</label><span class="facet-count">${(f.note_status||{}).abstract||0}</span></div>
+    </div>
+    <div class="facet-group">
+      <label class="facet-item"><label><input type="checkbox" id="fllm2"> 只看 LLM 相關 (${f.llm})</label></label>
+    </div>
+    ${!hasTags ? `<div style="color:var(--faint);font-size:11.5px;padding:8px 0;line-height:1.6">
+      技術標籤尚未建立。<br>執行：<code style="background:var(--surface);padding:1px 5px;border-radius:3px">python build_index.py --tag-only</code>
+    </div>` : ''}
+    <button class="go-btn" style="width:100%;height:36px;border-radius:var(--r);margin-top:10px;font-size:12.5px"
+      onclick="clearFilters()">清除全部篩選</button>`;
+  $('fpane').querySelectorAll('input[data-k]').forEach(cb => cb.onchange = () => {
+    fstate[cb.dataset.k][cb.checked ? 'add' : 'delete'](cb.value); runBrowse(true);
+  });
+  $('fllm2').onchange = e => { fstate.llm = e.target.checked; runBrowse(true); };
+  $('fpane').querySelectorAll('input[name="nstatus"]').forEach(r => r.onchange = e => {
+    fstate.note_status = e.target.value; runBrowse(true);
+  });
+  $('fkw').oninput = () => {
+    clearTimeout(window._ft);
+    window._ft = setTimeout(() => { fstate.kw = $('fkw').value.trim(); runBrowse(true); }, 300);
+  };
+  $('fsort').onchange = () => { fstate.sort = $('fsort').value; runBrowse(true); };
+  runBrowse(true);
+}
+function clearFilters() {
+  fstate.confs.clear(); fstate.types.clear(); fstate.topics.clear(); fstate.tech_tags.clear();
+  fstate.benchmarks.clear();
+  fstate.llm = fstate.note = false; fstate.note_status = ''; fstate.kw = '';
+  $('fpane').querySelectorAll('input[type=checkbox]').forEach(c => c.checked = false);
+  const allRadio = $('fpane').querySelector('input[name="nstatus"][value=""]');
+  if (allRadio) allRadio.checked = true;
+  $('fkw').value = ''; runBrowse(true);
+}
+/* 依目前篩選條件(不分頁)抓完整清單 → CSV 下載 */
+function _browseParams(limit, offset) {
+  return new URLSearchParams({
+    confs: [...fstate.confs].join(','), types: [...fstate.types].join(','),
+    topics: [...fstate.topics].join(','), tech_tags: [...fstate.tech_tags].join(','),
+    benchmarks: [...fstate.benchmarks].join(','),
+    llm_only: fstate.llm ? '1' : '0',
+    note_only: fstate.note ? '1' : '0', note_status: fstate.note_status,
+    kw: fstate.kw, sort: fstate.sort,
+    offset: offset, limit: limit
+  });
+}
+function csvCell(v) {
+  // RFC 4180:含逗號/引號/換行時用雙引號包起,內部引號成對
+  const s = (v == null ? '' : String(v));
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+async function downloadBrowseCsv() {
+  const btn = $('fcsv');
+  const orig = btn.textContent;
+  btn.disabled = true; btn.textContent = '⏳ 匯出中…';
+  try {
+    // 先問總數,再一次抓完(browse 上限吃 limit;分批以防超大結果)
+    const first = await (await fetch('/api/browse?' + _browseParams(1000, 0))).json();
+    const total = first.total;
+    let rows = first.results;
+    for (let off = 1000; off < total; off += 1000) {
+      const d = await (await fetch('/api/browse?' + _browseParams(1000, off))).json();
+      rows = rows.concat(d.results);
+    }
+    const cols = [
+      ['venue', '會議'], ['type', '形式'], ['title', '標題'],
+      ['topic', '主題'], ['tech_tags', '技術標籤'], ['llm_related', 'LLM'],
+      ['note_path', '有筆記'], ['insight', 'Key Insight'],
+      ['link', '論文連結'], ['url', '官方頁'], ['pdf_url', 'PDF']
+    ];
+    const header = cols.map(c => csvCell(c[1])).join(',');
+    const body = rows.map(h => cols.map(([k]) => {
+      let v = h[k];
+      if (k === 'tech_tags') v = (v || []).join('; ');
+      else if (k === 'note_path') v = h.note_path ? 'yes' : '';
+      else if (k === 'llm_related') v = h.llm_related === 'yes' ? 'yes' : '';
+      else if (k === 'topic') v = (v || '').replace(/->/g, ' > ');
+      // 論文連結:官方頁優先,沒有就退回 PDF,確保每篇都帶得到連結
+      else if (k === 'link') v = h.url || h.pdf_url || '';
+      return csvCell(v);
+    }).join(',')).join('\r\n');
+    // ﻿ BOM 讓 Excel 正確辨識 UTF-8(繁中標題不亂碼)
+    const blob = new Blob(['﻿' + header + '\r\n' + body],
+      { type: 'text/csv;charset=utf-8;' });
+    const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `papers_${rows.length}_${ts}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(a.href);
+    btn.textContent = `✓ ${rows.length} 篇`;
+    setTimeout(() => { btn.textContent = orig; }, 2000);
+  } catch (e) {
+    btn.textContent = '⚠ 匯出失敗';
+    setTimeout(() => { btn.textContent = orig; }, 2500);
+  } finally {
+    btn.disabled = false;
+  }
+}
+async function runBrowse(reset) {
+  if (reset) fstate.offset = 0;
+  const p = new URLSearchParams({
+    confs: [...fstate.confs].join(','), types: [...fstate.types].join(','),
+    topics: [...fstate.topics].join(','), tech_tags: [...fstate.tech_tags].join(','),
+    benchmarks: [...fstate.benchmarks].join(','),
+    llm_only: fstate.llm ? '1' : '0',
+    note_only: fstate.note ? '1' : '0', note_status: fstate.note_status,
+    kw: fstate.kw, sort: fstate.sort,
+    offset: fstate.offset, limit: 40
+  });
+  const d = await (await fetch('/api/browse?' + p)).json();
+  $('fcount').textContent = d.total.toLocaleString() + ' 篇';
+  const cards = d.results.map(h => cardHTML(h)).join('');
+  const more = (d.offset + d.limit < d.total)
+    ? `<button class="go-btn" style="width:100%;height:36px;border-radius:var(--r);margin-top:12px;font-size:12.5px"
+        onclick="fstate.offset+=40;runBrowse(false)">
+        載入更多 (${d.total - d.offset - d.limit} 剩餘)
+      </button>` : '';
+  $('fresults').innerHTML = reset
+    ? (cards + more)
+    : ($('fresults').innerHTML.replace(/<button[^>]*>[\s\S]*?<\/button>$/, '') + cards + more);
+}
+
+initBrowse(); initStats(); initTree(); initConcepts();
+</script>
+</body>
+</html>
