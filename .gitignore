@@ -21,3 +21,5 @@ cache/
 /tagging/eval/
 /venues.json
 /arxiv_title_index.jsonl
+/papers.csv
+/pdf_download_log.csv

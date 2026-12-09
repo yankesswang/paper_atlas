@@ -6,7 +6,7 @@ and download PDFs. OpenReview 全被 Cloudflare challenge 擋(403),arXiv 無反�
 節流:每次 API 查詢間隔 --sleep 秒(arXiv 建議 >=3s)。可 resume(已存在跳過)。
 
 用法:
-  python download_arxiv_pdfs.py [--years 2019,2020,2021,2022] [--min-jaccard 0.9] [--sleep 3.5]
+  python scripts/akbc/download_arxiv_pdfs.py [--years 2019,2020,2021,2022] [--min-jaccard 0.9] [--sleep 3.5]
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from pathlib import Path
 
 import requests
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 CSV = ROOT / "papers.csv"
 PDF_DIR = ROOT / "pdf"
 UA = {"User-Agent": "Mozilla/5.0 (research paper collector; contact yankesswang@gmail.com)"}

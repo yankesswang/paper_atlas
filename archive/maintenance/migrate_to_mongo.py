@@ -8,8 +8,8 @@
   xy.npy               → blobs._id="xy"(投影快取,長度不符會被 server 自動重算)
 
 用法:
-  python3 migrate_to_mongo.py           # papers 已有資料時拒絕執行
-  python3 migrate_to_mongo.py --drop    # 先清空 papers/blobs 再匯入
+  python3 archive/maintenance/migrate_to_mongo.py           # papers 已有資料時拒絕執行
+  python3 archive/maintenance/migrate_to_mongo.py --drop    # 先清空 papers/blobs 再匯入
 
 原檔案不動(留作備份),遷移後可自行歸檔 rag/data/。
 """
@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 DATA = HERE / "rag/data"
 sys.path.insert(0, str(HERE / "rag"))
 import db  # noqa: E402

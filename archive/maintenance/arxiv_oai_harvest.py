@@ -4,8 +4,8 @@ OAI-PMH 是 arXiv 官方批次介面(ListRecords,~1000 筆/請求,resumptionToke
 收割 cs 全類 + 指定起始日期,存 title/id jsonl。之後匹配全在本地做,零限流。
 
 用法:
-  python arxiv_oai_harvest.py --from-date 2024-06-01          # 收割(~30-60min)
-  python arxiv_oai_harvest.py --match icml2026 neurips2025 iclr2026   # 本地匹配回填 CSV
+  python archive/maintenance/arxiv_oai_harvest.py --from-date 2024-06-01          # 收割(~30-60min)
+  python archive/maintenance/arxiv_oai_harvest.py --match icml2026 neurips2025 iclr2026   # 本地匹配回填 CSV
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ import urllib.parse
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 IDX = HERE / "arxiv_title_index.jsonl"
 OAI = "https://oaipmh.arxiv.org/oai"
 UA = {"User-Agent": "paper-pipeline/1.0 (academic use)"}

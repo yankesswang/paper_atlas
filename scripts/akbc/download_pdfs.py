@@ -17,7 +17,7 @@ from pathlib import Path
 
 import requests
 
-OUT = Path(__file__).parent
+OUT = Path(__file__).resolve().parents[2]
 PDF_DIR = OUT / "pdf"
 LOG = OUT / "pdf_download_log.csv"
 

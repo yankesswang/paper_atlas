@@ -26,7 +26,7 @@ import requests
 
 UA = "Mozilla/5.0 (research paper collector; contact yankesswang@gmail.com)"
 BASE = "https://dblp.org/{key}.xml"
-OUT = Path(__file__).parent
+OUT = Path(__file__).resolve().parents[2]
 BIB_DIR = OUT / "bib"
 BIB_DIR.mkdir(exist_ok=True)
 

@@ -7,9 +7,9 @@
 解讀由多模態 LLM 看圖 + 筆記上下文生成;原檔先備份到 notes/.fig_fix_backup/<時間>/。
 
 用法:
-  python3 fix_fig_explanations.py --dry-run              # 只列出會改哪些
-  python3 fix_fig_explanations.py --file <note.md>        # 單篇
-  python3 fix_fig_explanations.py --limit 20 --workers 2  # 批次
+  python3 archive/maintenance/fix_fig_explanations.py --dry-run              # 只列出會改哪些
+  python3 archive/maintenance/fix_fig_explanations.py --file <note.md>        # 單篇
+  python3 archive/maintenance/fix_fig_explanations.py --limit 20 --workers 2  # 批次
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 NOTES = HERE / "notes"
 BACKUP = NOTES / ".fig_fix_backup" / datetime.now().strftime("%Y%m%d-%H%M%S")
 MIMES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",

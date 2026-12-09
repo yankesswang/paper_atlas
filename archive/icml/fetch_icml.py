@@ -7,9 +7,9 @@
   - workshop: /virtual/2026/events/workshop 列表 → 各 workshop 頁(名稱/簡介/連結)
 
 用法:
-  python fetch_icml.py --step main       # 下載主會 JSON
-  python fetch_icml.py --step abstracts  # 抓 abstract(resume,~30-40min)
-  python fetch_icml.py --step workshops  # 抓 44 個 workshop 頁
+  python archive/icml/fetch_icml.py --step main       # 下載主會 JSON
+  python archive/icml/fetch_icml.py --step abstracts  # 抓 abstract(resume,~30-40min)
+  python archive/icml/fetch_icml.py --step workshops  # 抓 44 個 workshop 頁
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 RAW = ROOT / "raw"
 RAW.mkdir(parents=True, exist_ok=True)
 

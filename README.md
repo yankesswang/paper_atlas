@@ -17,17 +17,17 @@ paper_notes.py             ④  深度筆記（arXiv 模糊匹配 + 分塊抽取
 note_graph.py              ⑤  圖譜化（概念標籤 + [[連結]] + MOC hub）
 rag/
   build_index.py           ⑥  embedding 向量索引
-  server.py                ⑦  [DEPRECATED] 舊 RAG 伺服器（stdlib http.server，過渡期保留對照）
-  index.html               ⑦  [DEPRECATED] 舊單檔 Web UI（過渡期保留對照）
-backend/                   ⑧  FastAPI 服務（重構版，取代 rag/server.py）
-frontend/                  ⑨  React + Vite + TypeScript 前端（重構版，取代 rag/index.html）
+backend/                   FastAPI 後端
+frontend/                  React + Vite + TypeScript 前端
+scripts/akbc/              AKBC 論文蒐集與下載
+archive/                   舊版 RAG、ICML 專用工具與一次性維護腳本
 ```
 
 ---
 
 ## Web 服務（重構版：FastAPI + React）
 
-`rag/server.py` + `rag/index.html` 已重構為分層的 **FastAPI 後端**（`backend/`）與
+網頁服務分為 **FastAPI 後端**（`backend/`）與
 **React + Vite + TypeScript 前端**（`frontend/`），網頁和 API 可直接使用，收藏與閱讀進度共用。
 檢索核心（hybrid RRF、問題形狀路由、分類樹導航、概念層、研究地圖）**邏輯零改動**，
 只把 LLM 呼叫抽象為 provider 層（`backend/app/llm.py`），日後可切換本地 / 雲端。
@@ -115,14 +115,14 @@ python topic_agent.py run  --conf <name> --all --workers 2        # agent 調查
 python topic_agent.py run  --conf <name> --topic "<子主題>" --force # 單一主題重跑
 ```
 
-### 啟動 RAG 問答介面
+### 啟動舊版 RAG 問答介面
 
 ```bash
 # 建立向量索引（首次或資料更新後；寫入 MongoDB）
 python rag/build_index.py
 
 # 啟動伺服器
-python rag/server.py --port 8777 --api http://127.0.0.1:1234/v1
+python archive/rag/server.py --port 8777 --api http://127.0.0.1:1234/v1
 
 # 開啟瀏覽器
 open http://localhost:8777
@@ -138,15 +138,15 @@ RAG 核心資料層存 **MongoDB**（`mongodb://localhost:27017`，db `paper_pip
 | `papers` | 每篇一 doc：`_id="conf:id"`、metadata（同舊 meta.jsonl 一列）、`emb`（float32 bytes）、`seq`（行序，taxonomy 的 paper 索引依賴此序） |
 | `blobs` | `taxonomy`（分類樹）、`concepts`（概念層+edges）、`manual_tags`（人工標註）、`xy`（研究地圖投影快取） |
 
-讀寫 MongoDB 的腳本：`rag/build_index.py`、`rag/server.py`、`taxonomy_tree.py`、`concept_layer.py`。
+讀寫 MongoDB 的腳本：`rag/build_index.py`、`archive/rag/server.py`、`taxonomy_tree.py`、`concept_layer.py`。
 上游爬蟲（venue_pipeline / llm_filter / insights）仍輸出 CSV/JSONL，由 `build_index.py` 匯入。
 Obsidian Markdown 筆記留在檔案系統（Obsidian 需要）。
 
 舊檔案儲存（`rag/data/` 的 meta.jsonl / emb.npy / *.json）→ MongoDB 一次性遷移：
 
 ```bash
-python3 migrate_to_mongo.py          # papers 已有資料時拒絕執行
-python3 migrate_to_mongo.py --drop   # 清空重匯
+python3 archive/maintenance/migrate_to_mongo.py          # papers 已有資料時拒絕執行
+python3 archive/maintenance/migrate_to_mongo.py --drop   # 清空重匯
 ```
 
 ---
@@ -189,7 +189,7 @@ python3 migrate_to_mongo.py --drop   # 清空重匯
 
 ## AKBC 論文集（DBLP 爬取）
 
-`scrape_akbc.py`（metadata）+ `download_pdfs.py`（aclanthology PDF）+
+`scripts/akbc/` 內的 `scrape_akbc.py`（metadata）+ `download_pdfs.py`（aclanthology PDF）+
 `download_arxiv_pdfs.py`（arXiv PDF）：從 **DBLP toc XML** 抓 AKBC 全年份 metadata，
 產 `bib/akbc<year>.bib` 與 `papers.csv`，並下載 PDF。
 
@@ -223,9 +223,9 @@ python3 migrate_to_mongo.py --drop   # 清空重匯
   challenge 的 Chrome 搭配既有的 `pdf_openreview_cdp.py`。
 
 ```bash
-python3 scrape_akbc.py         # ① 重建 bib/ 與 papers.csv(metadata)
-python3 download_pdfs.py       # ② aclanthology PDF(2012/2016)→ pdf_download_log.csv
-python3 download_arxiv_pdfs.py # ③ arXiv PDF(其餘年份，標題比對，可 resume)
+python3 scripts/akbc/scrape_akbc.py         # ① 重建 bib/ 與 papers.csv(metadata)
+python3 scripts/akbc/download_pdfs.py       # ② aclanthology PDF(2012/2016)→ pdf_download_log.csv
+python3 scripts/akbc/download_arxiv_pdfs.py # ③ arXiv PDF(其餘年份，標題比對，可 resume)
 #   選項:--years 2019,2020,2021,2022  --min-jaccard 0.88  --sleep 5
 #   注意:arXiv 對突發查詢會限流,sleep 建議 >=5s,漏抓的重跑即可(已存在會跳過)
 ```

@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 import threading
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -27,9 +28,10 @@ from urllib.request import Request, urlopen
 
 import numpy as np
 
-import db
-
 HERE = Path(__file__).resolve().parent
+REPO_ROOT = HERE.parents[1]
+sys.path.insert(0, str(REPO_ROOT / "rag"))
+import db  # noqa: E402
 EMB_MODEL = "text-embedding-nomic-embed-text-v1.5"
 CHAT_MODEL = "gpt-oss-20b"
 
@@ -332,10 +334,10 @@ class Store:
         m["related"] = rel
         # 筆記全文(有的話)
         if m["note_path"]:
-            p = HERE.parent / "notes" / m["note_path"]
+            p = REPO_ROOT / "notes" / m["note_path"]
             try:
                 if p.resolve().is_relative_to(
-                        (HERE.parent / "notes").resolve()):
+                        (REPO_ROOT / "notes").resolve()):
                     m["note_md"] = p.read_text()[:60000]
             except Exception:  # noqa: BLE001
                 pass
@@ -660,7 +662,7 @@ class Store:
 
 STORE: Store | None = None
 
-NOTES_DIR = HERE.parent / "notes"
+NOTES_DIR = REPO_ROOT / "notes"
 _FIG_CACHE: dict[str, Path] = {}  # 檔名 → 實際路徑(rglob 結果快取)
 _FIG_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
               ".gif": "image/gif", ".webp": "image/webp"}

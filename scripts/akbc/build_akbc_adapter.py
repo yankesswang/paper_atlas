@@ -23,7 +23,7 @@ from pathlib import Path
 
 import requests
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "papers.csv"
 OUTDIR = Path.home() / "Documents" / "AKBC"
 OUTDIR.mkdir(parents=True, exist_ok=True)
