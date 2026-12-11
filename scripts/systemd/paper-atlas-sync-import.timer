@@ -1,0 +1,10 @@
+[Unit]
+Description=Paper Atlas DB import every hour (offset 15 min)
+
+[Timer]
+OnCalendar=*-*-* *:15:00
+OnBootSec=2min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

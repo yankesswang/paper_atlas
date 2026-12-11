@@ -1,0 +1,7 @@
+[Unit]
+Description=Paper Atlas DB sync (import)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/Project/paper_atlas/scripts/sync_import.sh
