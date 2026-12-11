@@ -12,7 +12,7 @@ import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import paper_notes_v2 as v2  # noqa: E402
+from paper_atlas.notes import paper_notes_v2 as v2  # noqa: E402
 from tagging import config, dryrun, store  # noqa: E402
 from tagging.interest import seed_notes  # noqa: E402
 from tagging.resolver import Pool  # noqa: E402

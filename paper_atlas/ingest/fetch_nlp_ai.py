@@ -9,13 +9,13 @@
 輸出:每會寫 <root>/raw/orals-posters.json,record 形狀對齊 venue_pipeline
       的 load_main / step_build 需求(id / name / authors / abstract / topic /
       event_type / eventmedia)。之後直接:
-        python venue_pipeline.py --conf <name> --step build
+        python -m paper_atlas.ingest.venue_pipeline --conf <name> --step build
       (可選 --step classify 用本地 LLM 補 topic)
 
 用法:
-  python fetch_nlp_ai.py --conf acl2025
-  python fetch_nlp_ai.py --conf emnlp2025 --workers 8
-  python fetch_nlp_ai.py --conf aaai2025 --workers 8      # OJS 較慢,建議 8
+  python -m paper_atlas.ingest.fetch_nlp_ai --conf acl2025
+  python -m paper_atlas.ingest.fetch_nlp_ai --conf emnlp2025 --workers 8
+  python -m paper_atlas.ingest.fetch_nlp_ai --conf aaai2025 --workers 8      # OJS 較慢,建議 8
 """
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ CONFS = {
 }
 
 # Web 介面新增的會議(venues.json)
-import venue_registry  # noqa: E402
+from paper_atlas.ingest import venue_registry  # noqa: E402
 venue_registry.merge(CONFS, venue_registry.fetch_confs())
 
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -275,7 +275,7 @@ if __name__ == "__main__":
     if recs:
         write_main(cfg, recs)
         print("\n下一步:")
-        print(f"  python venue_pipeline.py --conf {args.conf} --step build")
-        print(f"  (可選) python venue_pipeline.py --conf {args.conf} --step classify")
+        print(f"  python -m paper_atlas.ingest.venue_pipeline --conf {args.conf} --step build")
+        print(f"  (可選) python -m paper_atlas.ingest.venue_pipeline --conf {args.conf} --step classify")
     else:
         print("no records — 未輸出。")

@@ -13,8 +13,8 @@
      → 寫 paper_edges(結構化 evidence)+ 筆記尾端 managed block「附二、跨文獻知識融合(系統生成)」
 
 用法:
-  python paper_notes_v2.py --ids emnlp2026:2026.emnlp-industry.62,emnlp2026:2026.emnlp-industry.57
-  python paper_notes_v2.py --title "TripScore" --pool-report tagging/reports/migrate_xxx
+  python -m paper_atlas.notes.paper_notes_v2 --ids emnlp2026:2026.emnlp-industry.62,emnlp2026:2026.emnlp-industry.57
+  python -m paper_atlas.notes.paper_notes_v2 --title "TripScore" --pool-report tagging/reports/migrate_xxx
 """
 from __future__ import annotations
 
@@ -24,7 +24,6 @@ import json
 import math
 import os
 import re
-import sys
 import threading
 import time
 from collections import Counter, defaultdict
@@ -32,18 +31,17 @@ from pathlib import Path
 
 import numpy as np
 
-import paper_notes as pn
+from paper_atlas.notes import paper_notes as pn
 from tagging import config as tcfg
 from tagging import store
 from tagging.extract import _domains, extract_one
-import note_progress
+from paper_atlas.notes import note_progress
 from tagging.llm import chat_obj, embed as tag_embed, parse_json
 from tagging.resolver import BM25, Candidate, Pool
 from tagging.textnorm import evidence_in, evidence_ok, fuzzy_find, normalize, tokens
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE / "rag"))
-import db  # noqa: E402
+from paper_atlas.paths import ROOT
+from rag import db
 
 NOTE_ROOT = Path(os.environ.get("PAPER_VAULT_NOTES_DIR",
                                 str(Path.home() / "Documents/arthurwang_DB/AI Knowledge/論文筆記")))
@@ -690,7 +688,7 @@ def make(pid: str, pool: Pool, vlm: tuple[str, str] | None, folder_override: str
     p = load_paper(pid)
     import_cache = None
     if p.get("import_source_url") and os.environ.get("TAG_GCC_SOURCE"):
-        import_cache = HERE / "cache" / "deep_note_work" / hashlib.sha256(pid.encode()).hexdigest()[:24]
+        import_cache = ROOT / "cache" / "deep_note_work" / hashlib.sha256(pid.encode()).hexdigest()[:24]
         os.environ["GCC_NOTE_CACHE_DIR"] = str(import_cache)
     print(f"\n=== {p['title']}\n  [{pid}]")
     note_progress.stage("extract")

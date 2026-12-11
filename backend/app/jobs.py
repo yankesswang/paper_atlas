@@ -1,7 +1,7 @@
 """會議匯入背景工作。
 
 一次只跑一個匯入工作（管線腳本會寫同一個 MongoDB 與共用 CSV，並行不安全）。
-每個步驟是一個子行程，呼叫 repo 根目錄既有的管線腳本;stdout 尾段與步驟狀態
+每個步驟是一個子行程，呼叫 Paper Atlas 管線模組;stdout 尾段與步驟狀態
 存在 MongoDB jobs collection，前端輪詢顯示進度。
 
 所有步驟本身可 resume(快取 jsonl / 依已入庫筆數續算），所以失敗或中斷後
@@ -30,8 +30,8 @@ REPO = (Path(settings.PIPELINE_ROOT).expanduser() if settings.PIPELINE_ROOT
         else Path(__file__).resolve().parents[2])
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
-import note_progress  # noqa: E402
-import venue_registry  # noqa: E402
+from paper_atlas.ingest import venue_registry  # noqa: E402
+from paper_atlas.notes import note_progress  # noqa: E402
 
 PY = settings.PIPELINE_PYTHON or sys.executable
 CHAT_API = settings.PIPELINE_CHAT_API.rstrip("/")
@@ -330,16 +330,16 @@ class JobRunner:
             out.write_bytes(raw)
             emit(f"{n} 篇 → {out}")
         elif step == "fetch":
-            self._cmd(["fetch_nlp_ai.py", "--conf", key], emit)
+            self._cmd(["-m", "paper_atlas.ingest.fetch_nlp_ai", "--conf", key], emit)
         elif step == "abstracts":
-            self._cmd(["venue_pipeline.py", "--conf", key, "--step", "abstracts"], emit)
+            self._cmd(["-m", "paper_atlas.ingest.venue_pipeline", "--conf", key, "--step", "abstracts"], emit)
         elif step == "classify":
-            self._cmd(["venue_pipeline.py", "--conf", key, "--step", "classify",
+            self._cmd(["-m", "paper_atlas.ingest.venue_pipeline", "--conf", key, "--step", "classify",
                        "--api", CHAT_API, "--model", CHAT_MODEL], emit)
         elif step == "build":
-            self._cmd(["venue_pipeline.py", "--conf", key, "--step", "build"], emit)
+            self._cmd(["-m", "paper_atlas.ingest.venue_pipeline", "--conf", key, "--step", "build"], emit)
         elif step == "llm_filter":
-            self._cmd(["llm_filter.py", "--conf", key, "--adjudicate",
+            self._cmd(["-m", "paper_atlas.ingest.llm_filter", "--conf", key, "--adjudicate",
                        "--api", CHAT_API, "--model", CHAT_MODEL], emit)
         elif step == "index":
             self._cmd(["rag/build_index.py", "--api", EMB_API], emit)
@@ -364,7 +364,7 @@ class JobRunner:
     def _run_deep_note(self, job_id: str, paper: str, models: dict, emit: Callable[[str], None],
                        compose_model: str = "", extract_model: str = "") -> dict:
         chat_api = f"{settings.GCC_URL.rstrip('/')}/v1"
-        args = ["paper_notes_v2.py", f"--ids={paper}", f"--vlm-api={chat_api}",
+        args = ["-m", "paper_atlas.notes.paper_notes_v2", f"--ids={paper}", f"--vlm-api={chat_api}",
                 f"--vlm-model={models['vision']}"]
         if compose_model:
             args.append(f"--compose-model={compose_model}")
@@ -419,7 +419,7 @@ class JobRunner:
         }}})
 
     def _run_fusion(self, doc: dict, emit: Callable[[str], None]) -> None:
-        import fusion_engine
+        from paper_atlas.knowledge import fusion_engine
 
         jid = doc["_id"]
         step_index = {s["key"]: i for i, s in enumerate(doc["steps"])}
@@ -519,7 +519,7 @@ class JobRunner:
         if rc == note_progress.CANCEL_EXIT:
             raise Cancelled()
         if rc != 0:
-            raise RuntimeError(f"{args[0]} 結束碼 {rc}，詳見執行記錄。")
+            raise RuntimeError(f"{args[1] if args[0] == '-m' else args[0]} 結束碼 {rc}，詳見執行記錄。")
 
     def _process(self, args: list[str], emit: Callable[[str], None],
                  env: dict[str, str] | None) -> int:
@@ -543,4 +543,4 @@ class JobRunner:
         if self._cancel.is_set():
             raise Cancelled()
         if rc != 0:
-            raise RuntimeError(f"{args[0]} 結束碼 {rc}，詳見執行記錄。")
+            raise RuntimeError(f"{args[1] if args[0] == '-m' else args[0]} 結束碼 {rc}，詳見執行記錄。")

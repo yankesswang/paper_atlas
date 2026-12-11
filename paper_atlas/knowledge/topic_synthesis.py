@@ -14,7 +14,7 @@
 --replan 重新分群(會清掉這個 scope 的舊主題)。
 
 用法:
-  python topic_synthesis.py --conf emnlp2026 [--k 55] [--workers 2] [--limit 3]
+  python -m paper_atlas.knowledge.topic_synthesis --conf emnlp2026 [--k 55] [--workers 2] [--limit 3]
 
 已寫入但不是易讀版(style != "read")的主題會被重寫;大主題分組與總覽見 topic_hierarchy.py。
 """
@@ -25,7 +25,6 @@ import json
 import math
 import os
 import re
-import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
@@ -35,12 +34,10 @@ import numpy as np
 from pymongo import MongoClient
 from sklearn.cluster import KMeans
 
-ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT))
-from tagging.knowledge import escape_table_links, _note_summary, _short  # noqa: E402
-from tagging.llm import chat, chat_obj  # noqa: E402
+from paper_atlas.paths import NOTES_DIR, ROOT
+from tagging.knowledge import escape_table_links, _note_summary, _short
+from tagging.llm import chat, chat_obj
 
-NOTES_DIR = ROOT / "notes"
 VAULT_DIR = Path(os.environ.get("PAPER_VAULT_NOTES_DIR",
                                 str(Path.home() / "Documents/arthurwang_DB/AI Knowledge/論文筆記")))
 TOPIC_ROOT = "00_主題整合"

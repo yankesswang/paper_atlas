@@ -9,9 +9,9 @@
      並雙向寫入 MongoDB 與 Obsidian Markdown。
 
 用法：
-  python3 fusion_engine.py fuse --question "研究問題" --papers "emnlp2026:...,emnlp2026:..." [--title "..."] [--model "..."]
-  python3 fusion_engine.py augment --topic "fusion:..." --add-papers "emnlp2026:..." [--question "..."] [--model "..."]
-  python3 fusion_engine.py lint
+  python3 -m paper_atlas.knowledge.fusion_engine fuse --question "研究問題" --papers "emnlp2026:...,emnlp2026:..." [--title "..."] [--model "..."]
+  python3 -m paper_atlas.knowledge.fusion_engine augment --topic "fusion:..." --add-papers "emnlp2026:..." [--question "..."] [--model "..."]
+  python3 -m paper_atlas.knowledge.fusion_engine lint
 """
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ import hashlib
 import json
 import os
 import re
-import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -32,13 +31,12 @@ from urllib.request import Request, urlopen
 
 from pymongo import ASCENDING, MongoClient
 
-ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT))
 
-from tagging.llm import parse_json  # noqa: E402
-from tagging.textnorm import normalize, tokens  # noqa: E402
-from topic_agent import _nums, note_text  # noqa: E402
-from topic_synthesis import (  # noqa: E402
+from paper_atlas.paths import ROOT
+from tagging.llm import parse_json
+from tagging.textnorm import normalize, tokens
+from paper_atlas.knowledge.topic_agent import _nums, note_text
+from paper_atlas.knowledge.topic_synthesis import (
     NOTES_DIR,
     TOPIC_ROOT,
     _short,

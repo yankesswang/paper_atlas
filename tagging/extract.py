@@ -10,7 +10,6 @@ kept = centrality ∈ extract_keep 且 confidence ≥ extract_min_conf 且 evide
 from __future__ import annotations
 
 import random
-import sys
 import threading
 import time
 from collections import Counter
@@ -20,11 +19,10 @@ from . import config, store
 from .llm import chat_obj
 from .textnorm import evidence_in, evidence_ok
 
-sys.path.insert(0, str(config.PROJECT / "rag"))
-
 
 def _domains() -> list[str]:
-    import build_index
+    from rag import build_index
+
     return list(build_index.TECH_CATEGORIES)
 
 

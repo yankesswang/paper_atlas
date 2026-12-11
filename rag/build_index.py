@@ -16,13 +16,18 @@ import argparse
 import csv
 import json
 import re
+import sys
 import time
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-import db
-
 HERE = Path(__file__).resolve().parent
+if __package__ in (None, ""):
+    sys.path.insert(0, str(HERE.parent))
+
+from paper_atlas.ingest import venue_registry  # noqa: E402
+from rag import db  # noqa: E402
+
 CONFS = {
     "icml2026": ("ICML 2026", Path.home() / "Documents/ICML2026/icml2026_papers.csv"),
     "neurips2025": ("NeurIPS 2025", Path.home() / "Documents/NeurIPS2025/neurips2025_papers.csv"),
@@ -32,9 +37,6 @@ CONFS = {
 }
 
 # Web 介面新增的會議(venues.json)，依註冊順序附加在內建之後(resume 依賴行序穩定)
-import sys  # noqa: E402
-sys.path.insert(0, str(HERE.parent))
-import venue_registry  # noqa: E402
 venue_registry.merge(CONFS, venue_registry.index_confs())
 NOTES_ROOT = HERE.parent / "notes/00_頂會自動筆記"
 EMB_MODEL = "text-embedding-nomic-embed-text-v1.5"

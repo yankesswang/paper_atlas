@@ -8,26 +8,22 @@ L3+ = k-means 子簇(>SPLIT_N 遞迴再分,LLM 依成員標題+洞見命名,同�
   papers 每篇加 path 欄("L1 / L2 / L3 ...")
 
 用法:
-  python taxonomy_tree.py [--smoke]   # smoke = 只跑最大的一個 L1xL2 組
+  python -m paper_atlas.knowledge.taxonomy_tree [--smoke]   # smoke = 只跑最大的一個 L1xL2 組
 """
 from __future__ import annotations
 
 import argparse
 import json
 import re
-import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from pathlib import Path
 from urllib.request import Request, urlopen
 
 import numpy as np
 from sklearn.cluster import KMeans
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE / "rag"))
-import db  # noqa: E402
+from rag import db
 SPLIT_N = 40      # 節點超過此數才細分
 TARGET = 25       # 每簇目標大小
 MAX_K = 12

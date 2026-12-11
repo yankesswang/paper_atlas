@@ -8,8 +8,8 @@
             (resume:raw/arxiv_pdf_done.txt)
 
 用法:
-  python pdf_arxiv_to_nas.py match --conf icml2026 [--limit 500]
-  python pdf_arxiv_to_nas.py download --conf icml2026 [--batch 200]
+  python -m paper_atlas.pdf.pdf_arxiv_to_nas match --conf icml2026 [--limit 500]
+  python -m paper_atlas.pdf.pdf_arxiv_to_nas download --conf icml2026 [--batch 200]
 """
 from __future__ import annotations
 
@@ -18,21 +18,19 @@ import csv
 import html as H
 import json
 import re
-import subprocess
 import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from paper_atlas.pdf import nas
+
 CONFS = {
     "icml2026": Path.home() / "Documents/ICML2026/icml2026_papers.csv",
     "neurips2025": Path.home() / "Documents/NeurIPS2025/neurips2025_papers.csv",
     "iclr2026": Path.home() / "Documents/ICLR2026/iclr2026_papers.csv",
 }
-NAS = "Arthur@10.8.22.42"
-NAS_ROOT = "/volume1/public/ailab_intern/PaperLibrary"
-PW = str(Path.home() / ".nas_pw")
 STAGE_ROOT = Path.home() / "pdf_staging"
 UA = "Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0 Safari/537.36"
 
@@ -144,11 +142,10 @@ def cmd_download(conf: str, batch: int, workers: int) -> None:
     csvp = CONFS[conf]
     conf_dir = {"icml2026": "ICML2026", "neurips2025": "NeurIPS2025",
                 "iclr2026": "ICLR2026"}[conf]
-    nas_dir = f"{NAS_ROOT}/{conf_dir}/pdfs"
+    nas_dir = f"{nas.NAS_ROOT}/{conf_dir}/pdfs"
     stage = STAGE_ROOT / conf_dir
     stage.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["sshpass", "-f", PW, "ssh", "-p", "22", NAS, f"mkdir -p {nas_dir}"],
-                   capture_output=True, timeout=60)
+    nas.mkdir(nas_dir, timeout=60)
     done_p = csvp.parent / "raw/arxiv_pdf_done.txt"
     done = set(done_p.read_text().split()) if done_p.exists() else set()
 
@@ -180,14 +177,7 @@ def cmd_download(conf: str, batch: int, workers: int) -> None:
                 except Exception as exc:  # noqa: BLE001
                     print(f"  !! {futs[fut]}: {str(exc)[:80]}", flush=True)
         if got:
-            names = [p.name for _, p in got]
-            tar = subprocess.Popen(["tar", "-C", str(stage), "-cf", "-", *names],
-                                   stdout=subprocess.PIPE)
-            up = subprocess.run(["sshpass", "-f", PW, "ssh", "-p", "22", NAS,
-                                 f"tar -xf - -C {nas_dir}"],
-                                stdin=tar.stdout, capture_output=True, timeout=1800)
-            tar.wait()
-            if up.returncode == 0:
+            if nas.push_batch(stage, [p for _, p in got], nas_dir):
                 done_p.parent.mkdir(exist_ok=True)
                 with done_p.open("a") as fh:
                     fh.write("\n".join(e for e, _ in got) + "\n")

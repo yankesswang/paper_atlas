@@ -22,7 +22,9 @@ import os
 import tempfile
 from pathlib import Path
 
-REG_PATH = Path(__file__).resolve().with_name("venues.json")
+from paper_atlas.paths import ROOT
+
+REG_PATH = ROOT / "venues.json"
 KINDS = ("virtual", "anthology", "aaai")
 
 

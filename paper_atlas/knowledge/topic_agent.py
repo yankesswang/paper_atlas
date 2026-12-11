@@ -16,32 +16,29 @@
 完整過程(工具呼叫、發現、驗證)存 cache/agent_runs/<conf>/<主題>.json。
 
 用法:
-  python topic_agent.py read --conf emnlp2026 [--topic 名稱 | --all] [--workers 3]
-  python topic_agent.py run  --conf emnlp2026 --topic "LLM-as-a-Judge 評估機制與基準"
-  python topic_agent.py run  --conf emnlp2026 --all [--workers 2] [--force]
+  python -m paper_atlas.knowledge.topic_agent read --conf emnlp2026 [--topic 名稱 | --all] [--workers 3]
+  python -m paper_atlas.knowledge.topic_agent run  --conf emnlp2026 --topic "LLM-as-a-Judge 評估機制與基準"
+  python -m paper_atlas.knowledge.topic_agent run  --conf emnlp2026 --all [--workers 2] [--force]
 """
 from __future__ import annotations
 
 import argparse
 import json
 import re
-import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT))
-from tagging import config  # noqa: E402
-from urllib.error import HTTPError, URLError  # noqa: E402
-from urllib.request import Request, urlopen  # noqa: E402
-
-from tagging.llm import parse_json  # noqa: E402
-from topic_hierarchy import db_conn  # noqa: E402
-from topic_synthesis import (NOTES_DIR, TOPIC_ROOT, _clean, _short, digest, escape_table_links,  # noqa: E402
+from paper_atlas.paths import ROOT
+from tagging import config
+from tagging.llm import parse_json
+from paper_atlas.knowledge.topic_hierarchy import db_conn
+from paper_atlas.knowledge.topic_synthesis import (NOTES_DIR, TOPIC_ROOT, _clean, _short, digest, escape_table_links,
                              fix_links, load, tldr)
 
 CARD_DIR = ROOT / "cache" / "agent_cards"

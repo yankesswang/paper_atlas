@@ -12,15 +12,14 @@
      size,consensus,divergence,evolution,key_insight}], edges:[{a,b,type,note}]}
 
 用法:
-  python concept_layer.py synth [--smoke]
-  python concept_layer.py relate
+  python -m paper_atlas.knowledge.concept_layer synth [--smoke]
+  python -m paper_atlas.knowledge.concept_layer relate
 """
 from __future__ import annotations
 
 import argparse
 import json
 import re
-import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -29,9 +28,7 @@ from urllib.request import Request, urlopen
 
 import numpy as np
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE / "rag"))
-import db  # noqa: E402
+from rag import db
 
 SYNTH_SYS = """你是研究綜述員。下面是同一個細分主題(概念簇)裡的多篇論文
 (標題+核心洞見+方法+年份)。請跨論文整合,輸出一個 JSON(繁體中文):

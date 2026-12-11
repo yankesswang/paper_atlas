@@ -12,8 +12,8 @@
 冪等:區段用 <!--graph:start/end--> 標記包住,重跑整段替換。
 
 用法:
-  python note_graph.py                     # 預設 root=00_頂會自動筆記
-  python note_graph.py --root <path> --api http://10.8.22.92:1234/v1
+  python -m paper_atlas.knowledge.note_graph                     # 預設 root=00_頂會自動筆記
+  python -m paper_atlas.knowledge.note_graph --root <path> --api http://10.8.22.92:1234/v1
 """
 from __future__ import annotations
 
@@ -25,7 +25,8 @@ import time
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-DEFAULT_ROOT = Path(__file__).resolve().parent / "notes/00_頂會自動筆記"
+from paper_atlas.paths import CONFERENCE_NOTES as DEFAULT_ROOT
+
 MARK_S, MARK_E = "<!--graph:start-->", "<!--graph:end-->"
 
 TAG_SYS = """你是論文概念標籤器。給論文的標題與 TL;DR,輸出 2-4 個細粒度「概念標籤」。

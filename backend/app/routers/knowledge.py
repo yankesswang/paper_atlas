@@ -521,7 +521,7 @@ def fusion_jobs(jobs: JobRunner = Depends(_runner)) -> dict:
 
 @router.post("/topic/{tid:path}/notes")
 def append_topic_note(tid: str, body: NoteAppendRequest) -> dict:
-    import fusion_engine
+    from paper_atlas.knowledge import fusion_engine
 
     db = get_db()
     doc = db.topics.find_one({"_id": tid})
@@ -700,7 +700,7 @@ def get_concept_page(slug: str) -> dict:
 
 @router.patch("/concepts/{slug}")
 def patch_concept_page(slug: str, body: ConceptPatchRequest) -> dict:
-    import fusion_engine
+    from paper_atlas.knowledge import fusion_engine
 
     db = get_db()
     doc = db.concept_pages.find_one({"slug": slug})
@@ -740,7 +740,7 @@ def patch_concept_page(slug: str, body: ConceptPatchRequest) -> dict:
 
 @router.post("/concepts/{slug}/notes")
 def append_concept_note(slug: str, body: NoteAppendRequest) -> dict:
-    import fusion_engine
+    from paper_atlas.knowledge import fusion_engine
 
     db = get_db()
     doc = db.concept_pages.find_one({"slug": slug})
@@ -763,7 +763,7 @@ def append_concept_note(slug: str, body: NoteAppendRequest) -> dict:
 
 @router.get("/lint")
 def knowledge_lint() -> dict:
-    import fusion_engine
+    from paper_atlas.knowledge import fusion_engine
 
     return fusion_engine.lint_knowledge_base(get_db())
 
@@ -816,7 +816,7 @@ def paper_sections(conf: str, pid: str) -> dict:
 
 @router.patch("/topic/{tid:path}/hypothesis/{idx}")
 def patch_hypothesis(tid: str, idx: int, body: HypothesisPatchRequest) -> dict:
-    import fusion_engine
+    from paper_atlas.knowledge import fusion_engine
 
     db = get_db()
     doc = db.topics.find_one({"_id": tid})

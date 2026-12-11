@@ -6,8 +6,8 @@
   --step build     : 產出 <root>/<主題>/<oral|spotlight|poster>/<slug>.md + 總表 CSV
 
 用法:
-  python venue_pipeline.py --conf neurips2025 --step build
-  python venue_pipeline.py --conf iclr2026 --step abstracts --workers 6
+  python -m paper_atlas.ingest.venue_pipeline --conf neurips2025 --step build
+  python -m paper_atlas.ingest.venue_pipeline --conf iclr2026 --step abstracts --workers 6
 """
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ CONFS = {
 }
 
 # Web 介面新增的會議(venues.json)
-import venue_registry  # noqa: E402
+from paper_atlas.ingest import venue_registry  # noqa: E402
 venue_registry.merge(CONFS, venue_registry.pipeline_confs())
 
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "

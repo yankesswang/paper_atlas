@@ -127,7 +127,7 @@ def read_metadata(source: Source) -> dict:
 
 
 def read_pdf(source: Source) -> tuple[str, bytes]:
-    from paper_notes import _pdftotext
+    from paper_atlas.notes.paper_notes import _pdftotext
 
     try:
         pdf = download(source.pdf, MAX_PDF)

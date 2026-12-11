@@ -7,10 +7,10 @@ topic_synthesis.py 產出的是一層扁平的子主題(一個會議約百個);�
   fix-links  修正子主題筆記裡對不到筆記的 [[連結]](模型只寫顯示名時);不呼叫 LLM
 
 用法:
-  python topic_hierarchy.py areas      --conf emnlp2026 [--regroup]
-  python topic_hierarchy.py area-notes --conf emnlp2026 [--workers 2] [--force]
-  python topic_hierarchy.py cards      --conf emnlp2026
-  python topic_hierarchy.py fix-links  --conf emnlp2026
+  python -m paper_atlas.knowledge.topic_hierarchy areas      --conf emnlp2026 [--regroup]
+  python -m paper_atlas.knowledge.topic_hierarchy area-notes --conf emnlp2026 [--workers 2] [--force]
+  python -m paper_atlas.knowledge.topic_hierarchy cards      --conf emnlp2026
+  python -m paper_atlas.knowledge.topic_hierarchy fix-links  --conf emnlp2026
 建議順序:cards → areas →(topic_synthesis.py 重寫子主題)→ area-notes
 """
 from __future__ import annotations
@@ -19,18 +19,15 @@ import argparse
 import json
 import os
 import re
-import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from pathlib import Path
 
 import numpy as np
 from pymongo import MongoClient
 
-ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT))
-from tagging.llm import chat, chat_obj  # noqa: E402
-from topic_synthesis import NOTES_DIR, TOPIC_ROOT, digest, fix_links, load, tldr  # noqa: E402
+from paper_atlas.paths import ROOT
+from tagging.llm import chat, chat_obj
+from paper_atlas.knowledge.topic_synthesis import NOTES_DIR, TOPIC_ROOT, digest, fix_links, load, tldr
 
 GROUP_SYS = """你是研究領域策展人。給你一個會議的研究子主題清單(編號、名稱、篇數、一句話說明),
 把它們分成 10–16 個「大主題」,讓讀者先選大主題、再往下看子主題。

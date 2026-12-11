@@ -27,7 +27,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import paper_notes_v2 as v2  # noqa: E402
+from paper_atlas.notes import paper_notes_v2 as v2  # noqa: E402
 from tagging import config, store  # noqa: E402
 from tagging.llm import chat, chat_obj  # noqa: E402
 

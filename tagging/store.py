@@ -15,7 +15,6 @@ paper_edges:      見 knowledge fusion(階段④);此處只建 schema 與索引�
 """
 from __future__ import annotations
 
-import sys
 from datetime import datetime, timezone
 
 import numpy as np
@@ -26,8 +25,7 @@ from pymongo.errors import CollectionInvalid
 from . import config
 from .textnorm import lang_of, new_id, normalize
 
-sys.path.insert(0, str(config.PROJECT / "rag"))
-import db as _db  # noqa: E402  rag/db.py:共用連線與 DB 名稱
+from rag import db as _db
 
 _TAG_VALIDATOR = {"$jsonSchema": {
     "bsonType": "object",

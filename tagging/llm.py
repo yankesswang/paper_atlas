@@ -58,7 +58,7 @@ def gcc_chat(api: str, body: dict, token: str = "") -> str:
 
     from gpu_control_center_client import GCCClient, GCCUncertainError
 
-    import note_progress
+    from paper_atlas.notes import note_progress
 
     client = GCCClient(api.rstrip("/").removesuffix("/v1"), token=token,
                        source=os.environ.get("TAG_GCC_SOURCE", "paper-atlas-notes"))

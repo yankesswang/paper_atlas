@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "backend"))
 
-import fusion_engine  # noqa: E402
+from paper_atlas.knowledge import fusion_engine  # noqa: E402
 from app.deps import get_store  # noqa: E402
 from app.routers import knowledge as knowledge_router  # noqa: E402
 

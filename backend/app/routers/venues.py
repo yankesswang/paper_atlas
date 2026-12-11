@@ -27,9 +27,7 @@ def runner(request: FRequest) -> JobRunner:
 
 
 def _pipeline_modules():
-    # 延遲載入：這兩個是 repo 根目錄的管線腳本(jobs.py 已把 repo 加進 sys.path)
-    import fetch_nlp_ai
-    import venue_pipeline
+    from paper_atlas.ingest import fetch_nlp_ai, venue_pipeline
     return venue_pipeline, fetch_nlp_ai
 
 

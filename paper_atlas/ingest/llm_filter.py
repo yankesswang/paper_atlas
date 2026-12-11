@@ -10,7 +10,7 @@ VLM/MLLM(語言模型為骨幹的多模態)、LLM 安全/幻覺/越獄。
   <root>/LLM_related.md    按形式分組的索引(標題+主題+連結)
 
 用法:
-  python llm_filter.py --conf icml2026 [--adjudicate --api http://... --model ...]
+  python -m paper_atlas.ingest.llm_filter --conf icml2026 [--adjudicate --api http://... --model ...]
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ CONF_ROOTS = {
 }
 
 # Web 介面新增的會議(venues.json)
-import venue_registry  # noqa: E402
+from paper_atlas.ingest import venue_registry  # noqa: E402
 venue_registry.merge(CONF_ROOTS, venue_registry.roots())
 
 # 強訊號:命中即 yes(大小寫不敏感;\b 邊界)

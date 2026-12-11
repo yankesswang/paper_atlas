@@ -30,8 +30,8 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[1]
-sys.path.insert(0, str(REPO_ROOT / "rag"))
-import db  # noqa: E402
+sys.path.insert(0, str(REPO_ROOT))
+from rag import db  # noqa: E402
 EMB_MODEL = "text-embedding-nomic-embed-text-v1.5"
 CHAT_MODEL = "gpt-oss-20b"
 

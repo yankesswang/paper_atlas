@@ -25,8 +25,8 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parents[2]
 DATA = HERE / "rag/data"
-sys.path.insert(0, str(HERE / "rag"))
-import db  # noqa: E402
+sys.path.insert(0, str(HERE))
+from rag import db  # noqa: E402
 
 
 def main() -> None:

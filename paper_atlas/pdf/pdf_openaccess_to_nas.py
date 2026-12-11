@@ -5,24 +5,23 @@ NAS 無 home 目錄 → rsync 不可用,用 tar pipe;密碼走 sshpass -f ~/.nas
 resume:已成功上 NAS 的 id 記在 raw/pdf_done.txt。
 
 用法:
-  python cvpr_pdf_to_nas.py [--batch 300] [--workers 2] [--limit N]
+  python -m paper_atlas.pdf.pdf_openaccess_to_nas [--batch 300] [--workers 2] [--limit N]
 """
 from __future__ import annotations
 
 import argparse
 import json
 import re
-import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from paper_atlas.pdf import nas
+
 ROOT = Path.home() / "Documents/CVPR2026"
 STAGE = Path.home() / "pdf_staging/CVPR2026"
-NAS = "Arthur@10.8.22.42"
-NAS_DIR = "/volume1/public/ailab_intern/PaperLibrary/CVPR2026/pdfs"
-PW = str(Path.home() / ".nas_pw")
+NAS_DIR = f"{nas.NAS_ROOT}/CVPR2026/pdfs"
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36"
 
 
@@ -36,22 +35,6 @@ def slugify(s: str, maxlen: int = 80) -> str:
     return s[:maxlen].rstrip("-") or "untitled"
 
 
-def ssh(cmd: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["sshpass", "-f", PW, "ssh", "-p", "22", NAS, cmd],
-                          capture_output=True, text=True, timeout=600)
-
-
-def push_batch(files: list[Path]) -> bool:
-    names = [f.name for f in files]
-    tar = subprocess.Popen(["tar", "-C", str(STAGE), "-cf", "-", *names],
-                           stdout=subprocess.PIPE)
-    up = subprocess.run(["sshpass", "-f", PW, "ssh", "-p", "22", NAS,
-                         f"tar -xf - -C {NAS_DIR}"],
-                        stdin=tar.stdout, capture_output=True, timeout=1800)
-    tar.wait()
-    return up.returncode == 0 and tar.returncode == 0
-
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--batch", type=int, default=300)
@@ -60,7 +43,7 @@ def main() -> None:
     args = ap.parse_args()
 
     STAGE.mkdir(parents=True, exist_ok=True)
-    ssh(f"mkdir -p {NAS_DIR}")
+    nas.mkdir(NAS_DIR, timeout=600)
 
     t2pdf = json.loads((ROOT / "raw/openaccess_pdf_map.json").read_text())
     data = json.loads((ROOT / "raw/orals-posters.json").read_text())["results"]
@@ -106,7 +89,7 @@ def main() -> None:
                         got.append((futs[fut], p))
                 except Exception as exc:  # noqa: BLE001
                     print(f"  !! {futs[fut]}: {str(exc)[:100]}", flush=True)
-        if got and push_batch([p for _, p in got]):
+        if got and nas.push_batch(STAGE, [p for _, p in got], NAS_DIR):
             with done_path.open("a") as fh:
                 fh.write("\n".join(e for e, _ in got) + "\n")
             for _, p in got:

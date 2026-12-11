@@ -9,8 +9,8 @@
 存檔。單線程 + 節流,對站點友善。可 resume(已存在跳過)。
 
 用法:
-  python download_pdfs_cdp.py [--type oral] [--topic "Deep Learning"] [--limit N]
-  python download_pdfs_cdp.py --port 9222 --sleep 0.8
+  python -m paper_atlas.pdf.pdf_openreview_cdp [--type oral] [--topic "Deep Learning"] [--limit N]
+  python -m paper_atlas.pdf.pdf_openreview_cdp --port 9222 --sleep 0.8
 """
 from __future__ import annotations
 
@@ -25,7 +25,9 @@ from pathlib import Path
 
 import websocket  # websocket-client
 
-ROOT = Path(__file__).resolve().parents[1]
+from paper_atlas.paths import ROOT as REPO_ROOT
+
+ROOT = REPO_ROOT.parent
 
 
 def safe_dir(s: str) -> str:

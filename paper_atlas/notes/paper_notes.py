@@ -8,8 +8,8 @@
   5. 存 notes/00_頂會自動筆記/<模型選的子資料夾>/
 
 用法:
-  python paper_notes.py --picks picks.csv   # 欄位: conf,id (讀各會 CSV 取 meta)
-  python paper_notes.py --limit 2           # 只跑前 N 篇(調試)
+  python -m paper_atlas.notes.paper_notes --picks picks.csv   # 欄位: conf,id (讀各會 CSV 取 meta)
+  python -m paper_atlas.notes.paper_notes --limit 2           # 只跑前 N 篇(調試)
 """
 from __future__ import annotations
 
@@ -25,7 +25,8 @@ import urllib.parse
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-NOTES_ROOT = Path(__file__).resolve().parent / "notes/00_頂會自動筆記"
+from paper_atlas.paths import CONFERENCE_NOTES as NOTES_ROOT
+from paper_atlas.paths import ROOT
 FOLDERS = [
     "01_Long-Horizon Agent 與自主研究", "02_Multi-Agent 系統與評估",
     "03_Agent Memory 與 Skill Learning", "04_Context 壓縮與推理效率",
@@ -108,7 +109,7 @@ def describe_figures(api: str, model: str, figs: list[dict], title: str, *, on_f
     單張失敗不中斷(vision 留空,退回只用 caption)。"""
     import base64
 
-    from note_progress import NoteCancelled, NoteTrackingError
+    from paper_atlas.notes.note_progress import NoteCancelled, NoteTrackingError
     headers = {
         "Content-Type": "application/json",
         "X-GCC-Source": "paper-atlas-notes",
@@ -629,7 +630,7 @@ def make_note(row: dict, venue: str, api: str, model: str,
     # 自動產出「一圖看懂」科普總覽圖卡並嵌在最上方標題區下
     if WITH_CARD:
         try:
-            import paper_card
+            from paper_atlas.notes import paper_card
             base_id = (f"arxiv_{ax['arxiv_id'].split('v')[0].replace('.', '_')}"
                        if ax["arxiv_id"] else f"{conf}_{row['id']}")
             card_png = paper_card.generate_overview_card(
@@ -651,7 +652,7 @@ def make_note(row: dict, venue: str, api: str, model: str,
     # 單篇筆記完成後即時執行跨文獻知識融合（寫入 MongoDB paper_edges 並附加融合區塊）
     if WITH_FUSION and conf:
         try:
-            import paper_notes_v2 as _v2
+            from paper_atlas.notes import paper_notes_v2 as _v2
             f_md, n_kept, n_acc = _v2.fuse_note_for_paper(
                 f"{conf}:{row['id']}", text, api=api, model=model, k_final=FUSION_K, chat_fn=chat)
             if f_md:
@@ -690,13 +691,9 @@ def _write_note(row: dict, res, conf: str = "") -> str:
             (figdir / f["fname"]).write_bytes(f["data"])
     if conf:
         try:
-            import sys
-            rag_dir = str(Path(__file__).resolve().parent / "rag")
-            if rag_dir not in sys.path:
-                sys.path.insert(0, rag_dir)
-            import db as _db
+            from rag import db
             rel = str(dest.relative_to(NOTES_ROOT.parent))
-            _db.get_db().papers.update_one(
+            db.get_db().papers.update_one(
                 {"_id": f"{conf}:{row['id']}"}, {"$set": {"note_path": rel}})
         except Exception:  # noqa: BLE001
             pass
@@ -705,7 +702,7 @@ def _write_note(row: dict, res, conf: str = "") -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--picks", default=str(Path(__file__).parent / "note_picks.csv"))
+    ap.add_argument("--picks", default=str(ROOT / "note_picks.csv"))
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--api", default="http://10.8.22.92:1234/v1")
     ap.add_argument("--apis", default="",
@@ -743,7 +740,7 @@ def main() -> None:
     print("endpoints:", model_by_api, flush=True)
     if WITH_FUSION:
         try:
-            import paper_notes_v2 as _v2
+            from paper_atlas.notes import paper_notes_v2 as _v2
             _v2.Corpus.get()
         except Exception as e:  # noqa: BLE001
             print(f"  !! fusion corpus init failed ({e}); disabling fusion", flush=True)

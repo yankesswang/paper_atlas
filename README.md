@@ -8,20 +8,24 @@
 
 ## 架構總覽
 
-```
-venue_pipeline.py          ①  爬蟲 → metadata → Markdown 論文庫
-llm_filter.py              ②  LLM 相關論文標記（關鍵詞 + LLM 裁決）
-pdf_openaccess_to_nas.py   ③a CVF open access PDF → NAS (tar-over-ssh)
-pdf_openreview_cdp.py      ③b OpenReview PDF（CDP 繞過 JS challenge）
-paper_notes.py             ④  深度筆記（arXiv 模糊匹配 + 分塊抽取 + 圖嵌入）
-note_graph.py              ⑤  圖譜化（概念標籤 + [[連結]] + MOC hub）
-rag/
-  build_index.py           ⑥  embedding 向量索引
+```text
+paper_atlas/
+  ingest/                  會議匯入、註冊與 LLM 相關性標記
+  pdf/                     PDF 下載與 NAS 傳輸
+  notes/                   批次筆記、單篇深度筆記和圖卡
+  knowledge/               筆記圖譜、分類樹、主題階層與文獻融合
+rag/                       向量索引與共用 MongoDB 存取層
+tagging/                   技術標籤與文字處理
 backend/                   FastAPI 後端
 frontend/                  React + Vite + TypeScript 前端
-scripts/akbc/              AKBC 論文蒐集與下載
+scripts/                   資料維護與 AKBC 專用工具
 archive/                   舊版 RAG、ICML 專用工具與一次性維護腳本
 ```
+
+從 repo 根目錄用 `python -m paper_atlas.<目錄>.<模組>` 執行原本放在根目錄的工具。
+例如 `python paper_notes.py --picks my_picks.csv` 改成
+`python -m paper_atlas.notes.paper_notes --picks my_picks.csv`，原有參數照用。
+`scripts/` 和 `archive/` 仍可依下面範例以檔案路徑執行。
 
 ---
 
@@ -83,36 +87,36 @@ npm run build        # 產出 dist/（prod 靜態託管；prod 需自行反代 /
 ### 新增一屆會議
 
 ```bash
-# 1. 在 venue_pipeline.py 的 CONFS 加一個 entry（site/year/root）
+# 1. 在 paper_atlas/ingest/venue_pipeline.py 的 CONFS 加一個 entry（site/year/root）
 # 2. 下載主會 JSON
 curl -o <root>/raw/orals-posters.json \
   "https://<site>/static/virtual/data/<conf>-<year>-orals-posters.json"
 
 # 3. 跑爬蟲 → 分類 → 建庫
-python venue_pipeline.py --conf <name> --step abstracts
-python venue_pipeline.py --conf <name> --step classify
-python venue_pipeline.py --conf <name> --step build
+python -m paper_atlas.ingest.venue_pipeline --conf <name> --step abstracts
+python -m paper_atlas.ingest.venue_pipeline --conf <name> --step classify
+python -m paper_atlas.ingest.venue_pipeline --conf <name> --step build
 
 # 4. LLM 相關標記
-python llm_filter.py --conf <name> --adjudicate
+python -m paper_atlas.ingest.llm_filter --conf <name> --adjudicate
 
 # 5. 選一批論文寫深度筆記（picks.csv 格式：conf,id 兩欄）
-python paper_notes.py --picks my_picks.csv
+python -m paper_atlas.notes.paper_notes --picks my_picks.csv
 
 # 6. 圖譜化（冪等，隨時重跑）
-python note_graph.py
+python -m paper_atlas.knowledge.note_graph
 
 # 7. 主題整合（三層：大主題 → 子主題 → 個別論文筆記）
-python topic_synthesis.py --conf <name>                 # 分群成子主題，各寫一篇易讀版整合筆記
-python topic_hierarchy.py cards      --conf <name>      # 每篇論文的 TL;DR 卡片（不呼叫 LLM）
-python topic_hierarchy.py fix-links  --conf <name>      # 修正整合筆記裡對不到筆記的 [[連結]]
-python topic_hierarchy.py areas      --conf <name>      # 子主題分成 10–16 個大主題
-python topic_hierarchy.py area-notes --conf <name>      # 每個大主題寫跨子主題的領域總覽
+python -m paper_atlas.knowledge.topic_synthesis --conf <name>                 # 分群成子主題，各寫一篇易讀版整合筆記
+python -m paper_atlas.knowledge.topic_hierarchy cards      --conf <name>      # 每篇論文的 TL;DR 卡片（不呼叫 LLM）
+python -m paper_atlas.knowledge.topic_hierarchy fix-links  --conf <name>      # 修正整合筆記裡對不到筆記的 [[連結]]
+python -m paper_atlas.knowledge.topic_hierarchy areas      --conf <name>      # 子主題分成 10–16 個大主題
+python -m paper_atlas.knowledge.topic_hierarchy area-notes --conf <name>      # 每個大主題寫跨子主題的領域總覽
 
 # 7b. 主題整合(agent 版,取代 topic_synthesis.py 的寫作步驟;分群沿用其 plan)
-python topic_agent.py read --conf <name> --all --workers 3        # 精讀每篇筆記 → 閱讀卡(cache/agent_cards,只讀一次)
-python topic_agent.py run  --conf <name> --all --workers 2        # agent 調查 → 撰寫 → 數字驗證(cache/agent_runs 存完整過程)
-python topic_agent.py run  --conf <name> --topic "<子主題>" --force # 單一主題重跑
+python -m paper_atlas.knowledge.topic_agent read --conf <name> --all --workers 3        # 精讀每篇筆記 → 閱讀卡(cache/agent_cards,只讀一次)
+python -m paper_atlas.knowledge.topic_agent run  --conf <name> --all --workers 2        # agent 調查 → 撰寫 → 數字驗證(cache/agent_runs 存完整過程)
+python -m paper_atlas.knowledge.topic_agent run  --conf <name> --topic "<子主題>" --force # 單一主題重跑
 ```
 
 ### 啟動舊版 RAG 問答介面
@@ -138,7 +142,7 @@ RAG 核心資料層存 **MongoDB**（`mongodb://localhost:27017`，db `paper_pip
 | `papers` | 每篇一 doc：`_id="conf:id"`、metadata（同舊 meta.jsonl 一列）、`emb`（float32 bytes）、`seq`（行序，taxonomy 的 paper 索引依賴此序） |
 | `blobs` | `taxonomy`（分類樹）、`concepts`（概念層+edges）、`manual_tags`（人工標註）、`xy`（研究地圖投影快取） |
 
-讀寫 MongoDB 的腳本：`rag/build_index.py`、`archive/rag/server.py`、`taxonomy_tree.py`、`concept_layer.py`。
+讀寫 MongoDB 的腳本：`rag/build_index.py`、`archive/rag/server.py`、`paper_atlas/knowledge/taxonomy_tree.py`、`paper_atlas/knowledge/concept_layer.py`。
 上游爬蟲（venue_pipeline / llm_filter / insights）仍輸出 CSV/JSONL，由 `build_index.py` 匯入。
 Obsidian Markdown 筆記留在檔案系統（Obsidian 需要）。
 
@@ -183,7 +187,7 @@ python3 archive/maintenance/migrate_to_mongo.py --drop   # 清空重匯
 - 磁碟中轉：本地空間不足時 PDF 分批（300/批）下載 → 上 NAS → 刪本地
 
 **概念標籤**
-- 偶有誤配（詞表過度重用）與簡繁混雜 → 可在 `_tag_registry.json` 手動修剪後重跑 `note_graph.py`（冪等）
+- 偶有誤配（詞表過度重用）與簡繁混雜 → 可在 `_tag_registry.json` 手動修剪後重跑 `python -m paper_atlas.knowledge.note_graph`（冪等）
 
 ---
 
@@ -220,7 +224,7 @@ python3 archive/maintenance/migrate_to_mongo.py --drop   # 清空重匯
   **arXiv**(無反爬)以標題比對抓開放版本。
 - **arXiv 未涵蓋的 81 篇**：這些 KBC 論文只在 OpenReview / ACL 發表，從未上 arXiv
   (2013 CIKM workshop 尤其如此)——屬真實缺口，非程式問題。要補齊需用你本人已過
-  challenge 的 Chrome 搭配既有的 `pdf_openreview_cdp.py`。
+  challenge 的 Chrome 搭配既有的 `paper_atlas/pdf/pdf_openreview_cdp.py`。
 
 ```bash
 python3 scripts/akbc/scrape_akbc.py         # ① 重建 bib/ 與 papers.csv(metadata)

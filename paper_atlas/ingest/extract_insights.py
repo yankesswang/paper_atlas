@@ -7,9 +7,9 @@ evidence 關鍵數字 / applicable 可遷移場景}。
 輸出:<conf_root>/raw/insights.jsonl(resumable);之後 rag/build_index.py 會併入索引。
 
 用法:
-  python extract_insights.py --conf cvpr2026 --scope noted     # 只跑有筆記的
-  python extract_insights.py --conf icml2026 --scope llm       # LLM 相關全跑
-  python extract_insights.py --conf icml2026 --scope all
+  python -m paper_atlas.ingest.extract_insights --conf cvpr2026 --scope noted     # 只跑有筆記的
+  python -m paper_atlas.ingest.extract_insights --conf icml2026 --scope llm       # LLM 相關全跑
+  python -m paper_atlas.ingest.extract_insights --conf icml2026 --scope all
 """
 from __future__ import annotations
 
@@ -31,9 +31,9 @@ CONFS = {
 }
 
 # Web 介面新增的會議(venues.json)
-import venue_registry  # noqa: E402
+from paper_atlas.ingest import venue_registry  # noqa: E402
 venue_registry.merge(CONFS, venue_registry.csv_paths())
-NOTES_ROOT = Path(__file__).resolve().parent / "notes/00_頂會自動筆記"
+from paper_atlas.paths import CONFERENCE_NOTES as NOTES_ROOT
 
 SYS = """你是研究洞見萃取器。讀論文素材,輸出一個 JSON(繁體中文):
 {"insight": "一句話核心洞見——這篇論文『發現/證明了什麼別人不知道的事』,反直覺的優先;不是方法摘要",
