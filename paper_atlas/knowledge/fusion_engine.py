@@ -29,10 +29,11 @@ from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from pymongo import ASCENDING, MongoClient
+from pymongo import ASCENDING
 
 
 from paper_atlas.paths import ROOT
+from rag.db import get_db as get_db
 from tagging.llm import parse_json
 from tagging.textnorm import normalize, tokens
 from paper_atlas.knowledge.topic_agent import _nums, note_text
@@ -177,12 +178,6 @@ def make_llm_caller(
         raise RuntimeError(f"LLM 呼叫失敗: {last_err}")
 
     return call_json, model
-
-
-def get_db():
-    uri = _cfg("PAPER_PIPELINE_MONGO_URI", "mongodb://localhost:27017")
-    db_name = _cfg("PAPER_PIPELINE_DB", "paper_pipeline")
-    return MongoClient(uri)[db_name]
 
 
 def ensure_fusion_indexes(db) -> None:

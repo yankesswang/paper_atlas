@@ -12,14 +12,17 @@
 """
 from __future__ import annotations
 
-import os
-
 import numpy as np
 from bson.binary import Binary
 from pymongo import ASCENDING, MongoClient, ReplaceOne, UpdateOne
+from pymongo.errors import OperationFailure
 
-MONGO_URI = os.environ.get("PAPER_PIPELINE_MONGO_URI", "mongodb://localhost:27017")
-DB_NAME = os.environ.get("PAPER_PIPELINE_DB", "paper_pipeline")
+from paper_atlas.config import MongoSettings
+from paper_atlas.paper_dedupe import title_key
+
+_settings = MongoSettings()
+MONGO_URI = _settings.PAPER_PIPELINE_MONGO_URI
+DB_NAME = _settings.PAPER_PIPELINE_DB
 
 _client: MongoClient | None = None
 
@@ -39,8 +42,17 @@ def emb_to_bin(vec) -> Binary:
     return Binary(np.asarray(vec, dtype=np.float32).tobytes())
 
 
-def ensure_indexes() -> None:
-    get_db().papers.create_index([("seq", ASCENDING)])
+def ensure_indexes(database=None) -> None:
+    papers = (get_db() if database is None else database).papers
+    papers.create_index([("seq", ASCENDING)])
+    # 舊索引禁止同名論文，但不同作者可以發表同名作品。
+    if "title_key_unique" in papers.index_information():
+        try:
+            papers.drop_index("title_key_unique")
+        except OperationFailure as exc:
+            if exc.code != 27:  # another writer already dropped the old index
+                raise
+    papers.create_index("title_key", name="title_key_lookup")
 
 
 def papers_count() -> int:
@@ -66,7 +78,8 @@ def load_meta(with_emb: bool = False):
 def upsert_papers(rows: list[dict], vecs: list, start_seq: int) -> None:
     """一批論文(含 embedding)寫入,seq 從 start_seq 起連號。冪等(依 _id replace)。"""
     ops = [ReplaceOne({"_id": key_of(r["conf"], r["id"])},
-                      {**r, "seq": start_seq + k, "emb": emb_to_bin(v)},
+                      {**r, "title_key": title_key(r["conf"], r["title"]),
+                       "seq": start_seq + k, "emb": emb_to_bin(v)},
                       upsert=True)
            for k, (r, v) in enumerate(zip(rows, vecs))]
     if ops:

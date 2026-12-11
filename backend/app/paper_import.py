@@ -14,6 +14,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 import numpy as np
 
 from . import db
+from paper_atlas.paper_dedupe import authors_overlap, norm_title, title_key
 from .store import resolve_note
 
 CONF = "single-paper"
@@ -180,6 +181,23 @@ def register_paper(source: Source, store, emit, checkpoint) -> dict:
                                   if len(line.strip()) >= 12), "")
     if not metadata["title"]:
         raise ValueError("無法辨識論文標題。")
+    # 跨來源用標題找候選，再比對作者。多筆符合時保留各自的來源識別。
+    norm = norm_title(metadata["title"])
+    if norm and metadata["authors"]:
+        matches = papers.find({"title_key": {"$regex": rf"\|{re.escape(norm)}$"}}, {"emb": 0})
+        same = None
+        for candidate in matches:
+            if authors_overlap(metadata["authors"], candidate.get("authors") or ""):
+                if same is not None:
+                    same = None
+                    break
+                same = candidate
+        if same is not None:
+            if not has_deep_note(same):
+                papers.update_one({"_id": same["_id"]}, {"$set": {"import_source_url": source.page}})
+                same["import_source_url"] = source.page
+            emit(f"庫中已有同名且作者相符的論文（{same['_id']}），沿用既有記錄")
+            return same
     checkpoint()
     emit("建立論文搜尋向量…")
     try:
@@ -198,6 +216,7 @@ def register_paper(source: Source, store, emit, checkpoint) -> dict:
         "title": metadata["title"], "authors": metadata["authors"], "abstract": metadata["abstract"],
         "date": metadata["date"], "url": source.page, "pdf_url": source.pdf, "import_source_url": source.page,
         "note_path": "", "tech_tags": [], "llm_related": "",
+        "title_key": title_key(CONF, metadata["title"]),
         "seq": last["seq"] + 1 if last else 0,
     }
     papers.update_one({"_id": key}, {"$setOnInsert": {**record, "emb": db.emb_to_bin(vector)}}, upsert=True)

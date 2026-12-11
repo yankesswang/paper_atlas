@@ -17,15 +17,14 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import numpy as np
-from pymongo import MongoClient
 
 from paper_atlas.paths import ROOT
+from rag.db import get_db
 from tagging.llm import chat, chat_obj
 from paper_atlas.knowledge.topic_synthesis import NOTES_DIR, TOPIC_ROOT, digest, fix_links, load, tldr
 
@@ -64,11 +63,6 @@ AREA_SYS = """你是資深研究員,為一個大研究領域寫「領域總覽�
 3 個條列。
 ## 入門路徑
 建議先看哪 3–4 個子主題、依什麼順序,各附一句理由。"""
-
-
-def db_conn():
-    return MongoClient(os.environ.get("PAPER_PIPELINE_MONGO_URI", "mongodb://localhost:27017"))[
-        os.environ.get("PAPER_PIPELINE_DB", "paper_pipeline")]
 
 
 def _safe(name: str) -> str:
@@ -257,7 +251,7 @@ def main() -> None:
     ap.add_argument("--regroup", action="store_true", help="重新請 LLM 分大主題(忽略 cache)")
     ap.add_argument("--force", action="store_true", help="area-notes:已寫過的也重寫")
     a = ap.parse_args()
-    db = db_conn()
+    db = get_db()
     if a.cmd == "cards":
         cards(db, a.conf)
     elif a.cmd == "fix-links":

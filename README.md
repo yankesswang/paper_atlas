@@ -49,7 +49,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8777
 ```
 
 **設定**（環境變數或 `backend/.env`）：`PAPER_PIPELINE_MONGO_URI` / `PAPER_PIPELINE_DB`
-（沿用）、`LLM_API_BASE`（LM Studio，OpenAI 相容）、`CHAT_MODEL` / `EMB_MODEL`、
+（後端和管線共用，環境變數優先）、`LLM_API_BASE`（LM Studio，OpenAI 相容）、`CHAT_MODEL` / `EMB_MODEL`、
 `CORS_ORIGINS`、`LIBRARY_OWNER`（預設 `admin`，對應既有收藏的帳號名稱）。
 
 深度筆記透過相鄰 `GPU-Control-Center` 專案的 Python client 提交與追蹤 GCC 工作。
@@ -135,7 +135,7 @@ open http://localhost:8777
 ### 儲存層：MongoDB
 
 RAG 核心資料層存 **MongoDB**（`mongodb://localhost:27017`，db `paper_pipeline`，
-可用環境變數 `PAPER_PIPELINE_MONGO_URI` / `PAPER_PIPELINE_DB` 覆寫），共用存取層在 `rag/db.py`：
+由 `backend/.env` 或同名環境變數 `PAPER_PIPELINE_MONGO_URI` / `PAPER_PIPELINE_DB` 設定，環境變數優先）。共用存取層在 `rag/db.py`。
 
 | Collection | 內容 |
 |------------|------|
@@ -145,6 +145,11 @@ RAG 核心資料層存 **MongoDB**（`mongodb://localhost:27017`，db `paper_pip
 讀寫 MongoDB 的腳本：`rag/build_index.py`、`archive/rag/server.py`、`paper_atlas/knowledge/taxonomy_tree.py`、`paper_atlas/knowledge/concept_layer.py`。
 上游爬蟲（venue_pipeline / llm_filter / insights）仍輸出 CSV/JSONL，由 `build_index.py` 匯入。
 Obsidian Markdown 筆記留在檔案系統（Obsidian 需要）。
+
+論文以 `conf:id` 唯一識別。`title_key` 用於查找候選，讓不同作者的同名論文可以共存。
+整理既有重複資料時，先用 `python scripts/dedupe_papers.py` 檢查計畫。
+暫停會寫入論文庫的服務及管線後，用 `python scripts/dedupe_papers.py --apply` 套用。
+腳本會在 `.backup/` 保存備份及計畫。若中途停止，用相同資料庫設定重跑 `--apply` 即可續跑；完成後重啟後端以刷新記憶體索引。
 
 舊檔案儲存（`rag/data/` 的 meta.jsonl / emb.npy / *.json）→ MongoDB 一次性遷移：
 

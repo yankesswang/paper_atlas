@@ -1,20 +1,10 @@
-"""服務設定(pydantic-settings)。環境變數或 .env 覆寫。
-
-沿用既有的 PAPER_PIPELINE_MONGO_URI / PAPER_PIPELINE_DB(db.py 直接讀 os.environ,
-這裡再宣告一次讓 /docs 與驗證統一);新增 LLM 與共享收藏設定。
-"""
+"""服務設定，與管線共用 backend/.env 和 MongoDB 設定。"""
 from __future__ import annotations
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from paper_atlas.config import MongoSettings
 
 
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
-
-    # ── 儲存 ──
-    PAPER_PIPELINE_MONGO_URI: str = "mongodb://localhost:27017"
-    PAPER_PIPELINE_DB: str = "paper_pipeline"
-
+class Settings(MongoSettings):
     # ── LLM(本地 LM Studio / GCC,OpenAI 相容)──
     LLM_API_BASE: str = "http://10.8.22.76:1234/v1"
     # Embedding 專用端點;留空 = 沿用 LLM_API_BASE(例如 chat 走 GCC、embedding 走 LM Studio)

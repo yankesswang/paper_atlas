@@ -530,7 +530,11 @@ class JobRunner:
             p = subprocess.Popen(
                 [PY, "-u", *args], cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace", bufsize=1,
-                env={**os.environ, "PYTHONUNBUFFERED": "1", **(env or {})})
+                env={
+                    **os.environ, "PYTHONUNBUFFERED": "1", **(env or {}),
+                    "PAPER_PIPELINE_MONGO_URI": settings.PAPER_PIPELINE_MONGO_URI,
+                    "PAPER_PIPELINE_DB": settings.PAPER_PIPELINE_DB,
+                })
             self._proc = p
         assert p.stdout is not None
         with p.stdout:

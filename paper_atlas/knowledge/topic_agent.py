@@ -37,7 +37,7 @@ import numpy as np
 from paper_atlas.paths import ROOT
 from tagging import config
 from tagging.llm import parse_json
-from paper_atlas.knowledge.topic_hierarchy import db_conn
+from rag.db import get_db
 from paper_atlas.knowledge.topic_synthesis import (NOTES_DIR, TOPIC_ROOT, _clean, _short, digest, escape_table_links,
                              fix_links, load, tldr)
 
@@ -593,7 +593,7 @@ def main() -> None:
     a = ap.parse_args()
     if not (a.topic or a.all):
         raise SystemExit("請指定 --topic 名稱 或 --all")
-    db = db_conn()
+    db = get_db()
     N = load(db, a.conf)
     ts = topics_of(db, a.conf, a.topic)
     if a.cmd == "read":

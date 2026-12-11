@@ -337,6 +337,7 @@ def main() -> None:
             raise SystemExit(f"總表中有 {dup} 筆重複的 conf:id，請先去重再建索引。")
         print(f"resume from {done}")
 
+    db.ensure_indexes()
     t0 = time.time()
     total = done
     dim = 0
@@ -359,7 +360,6 @@ def main() -> None:
             rate = (total - done) / max(time.time() - t0, 1)
             print(f"  {total}/{len(rows)} ({rate:.0f}/s "
                   f"ETA {(len(rows)-total)/max(rate,.1)/60:.0f}m)", flush=True)
-    db.ensure_indexes()
     print(f"index built: {total} x {dim} -> MongoDB {db.DB_NAME}.papers")
     print("next: run with --tag-only to add LLM tech tags")
 

@@ -1,13 +1,5 @@
 """Backend import path for the shared MongoDB storage layer."""
-import sys
-from pathlib import Path
-
-# The documented backend launcher runs from backend/.
-_ROOT = Path(__file__).resolve().parents[2]
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
-
-from rag.db import (  # noqa: E402
+from rag.db import (
     DB_NAME as DB_NAME,
     MONGO_URI as MONGO_URI,
     emb_to_bin as emb_to_bin,

@@ -31,10 +31,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
-from pymongo import MongoClient
 from sklearn.cluster import KMeans
 
 from paper_atlas.paths import NOTES_DIR, ROOT
+from rag.db import get_db
 from tagging.knowledge import escape_table_links, _note_summary, _short
 from tagging.llm import chat, chat_obj
 
@@ -306,8 +306,7 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=0, help="只寫前 N 個主題(試跑)")
     ap.add_argument("--replan", action="store_true")
     a = ap.parse_args()
-    db = MongoClient(os.environ.get("PAPER_PIPELINE_MONGO_URI", "mongodb://localhost:27017"))[
-        os.environ.get("PAPER_PIPELINE_DB", "paper_pipeline")]
+    db = get_db()
     N = load(db, a.conf)
     print(f"{len(N)} {a.conf} papers with notes", flush=True)
     P = plan(db, a.conf, N, a.k, a.replan, a.workers)

@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
+from .db import ensure_indexes
 from .llm import build_provider
 from .jobs import JobRunner
 from .routers import browse, calendar, graph, knowledge, library, papers, recommend, search, venues
@@ -22,6 +23,7 @@ from .store import Store
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     provider = build_provider(settings)
+    ensure_indexes()
     app.state.store = Store(provider)  # 載入論文 + embedding(數秒)
     app.state.jobs = JobRunner(app)    # 會議匯入背景工作
     app.state.jobs.recover()
