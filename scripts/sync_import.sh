@@ -43,10 +43,12 @@ if [[ "${1:-}" != "--force" && -f "$stamp" && "$(cat "$stamp")" == "$sum" ]]; th
   log "公司端無新版本（匯出時間：$exported）"
 else
   log "還原公司版本（匯出時間：$exported）"
-  mongorestore --uri="$MONGO_URI" --gzip --archive="$archive" \
-    --nsInclude="$DB.*" --drop --quiet
-  mongorestore --uri="$MONGO_URI" --gzip --archive="$archive" \
-    --nsInclude="$DB.*" --nsFrom="$DB.*" --nsTo="$BASE_DB.*" --drop --quiet
+  # jobs / runner_locks 是各機器自己的狀態，保留本機版本
+  mongorestore --uri="$MONGO_URI" --gzip --archive="$archive" --nsInclude="$DB.*" \
+    --nsExclude="$DB.jobs" --nsExclude="$DB.runner_locks" --drop --quiet
+  mongorestore --uri="$MONGO_URI" --gzip --archive="$archive" --nsInclude="$DB.*" \
+    --nsExclude="$DB.jobs" --nsExclude="$DB.runner_locks" \
+    --nsFrom="$DB.*" --nsTo="$BASE_DB.*" --drop --quiet
   echo "$sum" > "$stamp"
   # 3. 公司可能還沒合併這次的修改 → 先套回本機
   if [[ -n "$changes" ]]; then

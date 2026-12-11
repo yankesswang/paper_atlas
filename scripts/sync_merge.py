@@ -25,7 +25,7 @@ import bson
 from bson.raw_bson import RawBSONDocument
 from pymongo import MongoClient
 
-EXCLUDE = {"jobs"}  # 機器本身的工作狀態，不同步
+EXCLUDE = {"jobs", "runner_locks"}  # 各機器自己的工作狀態與後端鎖，不同步
 TS_FIELDS = ("updated_at", "updated", "modified_at")
 _MISSING = object()
 
