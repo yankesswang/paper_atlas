@@ -140,8 +140,8 @@ export interface PaperDetail extends Paper {
 
 // ── 會議管理 ──
 export type VenueKind = 'virtual' | 'anthology' | 'aaai'
-export type StepStatus = 'pending' | 'running' | 'done' | 'failed' | 'skipped'
-export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
+export type StepStatus = 'pending' | 'running' | 'done' | 'partial' | 'failed' | 'skipped'
+export type JobStatus = 'queued' | 'running' | 'done' | 'partial' | 'failed' | 'cancelled'
 
 export interface JobStep {
   key: string
@@ -164,6 +164,56 @@ export interface NoteProgress {
   }>
 }
 
+export interface BatchConference {
+  key: string
+  label: string
+  total: number
+  pending: number
+  pending_ai: number
+}
+
+export interface ConferenceScope {
+  ai_only: boolean
+  paper_type: string
+  topic: string
+  tech_tags: string[]
+}
+
+export interface BatchSettings {
+  size: number
+  paused: boolean
+}
+
+export interface StandaloneBatch {
+  id: string
+  picks: string
+  size: number | null
+  paused: boolean
+  progress: { total: number; completed: number } | null
+}
+
+export interface BatchProgress {
+  total: number
+  completed: number
+  failed: number
+  running: number
+  waiting_for_network: boolean
+}
+
+export interface GccJob {
+  id: string
+  title: string
+  operation: string
+  model: string
+  source: string
+  status: 'running' | 'queued'
+  node: string | null
+  phase: string | null
+  chunks: number | null
+  progress: number | null
+  created: string
+}
+
 export interface Job {
   id: string
   venue: string
@@ -181,6 +231,13 @@ export interface Job {
   error: string
   resumed: boolean
   note_progress?: NoteProgress
+  models?: { chat: string; vision: string }
+  batch?: BatchSettings
+  batch_conference?: {
+    key: string; label: string; ai_only: boolean; limit: number | null
+    paper_type?: string; topic?: string; tech_tags?: string[]
+  }
+  batch_progress?: BatchProgress
   cancel_requested?: boolean
   steps: JobStep[]
   log?: string[]

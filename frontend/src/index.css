@@ -605,6 +605,25 @@ html:has(.image-preview[open]) { overflow: hidden; }
 .job-sub { font-size: 14px; color: var(--txt-2); margin-top: 2px; }
 .job-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .jobs-section + .jobs-section { margin-top: 24px; }
+.batch-config { overflow: hidden; }
+.batch-config-grid { display: grid; gap: 24px; padding: 20px; }
+.batch-config fieldset { display: flex; flex-direction: column; gap: 12px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.batch-config legend { margin-bottom: 12px; padding: 0; color: var(--txt); font-size: 15px; font-weight: 650; }
+.batch-config .input, .batch-config-footer .btn-primary { min-height: 44px; }
+.batch-config select { min-width: 0; width: 100%; }
+.batch-scope-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 12px; }
+.batch-config-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--line); }
+.batch-config-summary { display: flex; flex-direction: column; gap: 4px; }
+.batch-config-summary strong { font-variant-numeric: tabular-nums; }
+.batch-config-summary span { color: var(--txt-2); font-size: 13px; }
+@media (min-width: 800px) {
+  .batch-config-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.batch-controls { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin-block: 6px; }
+.batch-controls .input[type="number"] { width: 96px; }
+.batch-controls select { max-width: min(100%, 320px); }
+.batch-log { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
 .jobs-list { list-style: none; padding: 0; }
 .jobs-row {
   display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
@@ -614,6 +633,12 @@ html:has(.image-preview[open]) { overflow: hidden; }
 .jobs-info { flex: 1 1 300px; min-width: 0; overflow-wrap: anywhere; }
 .jobs-info h3 { margin: 6px 0 2px; font-size: 15px; }
 .jobs-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--txt-3); }
+.batch-bar { margin: 10px 0 4px; }
+.batch-bar-track { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.batch-bar-fill { height: 100%; border-radius: inherit; background: var(--acc); transition: width .4s ease; }
+.batch-bar .helper { margin-top: 6px; font-variant-numeric: tabular-nums; }
+.gcc-job-footer { display: flex; align-items: baseline; gap: 4px 16px; flex-wrap: wrap; }
+.gcc-job-meta { margin-inline-start: auto; justify-content: flex-end; text-align: end; min-width: 0; }
 .steps { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 24px; margin-bottom: 12px; }
 .step { display: flex; align-items: center; gap: 10px; min-height: 34px; font-size: 14px; color: var(--txt-2); }
 .step .spinner { width: 16px; height: 16px; margin: 1px; }
@@ -974,6 +999,41 @@ i.mc-misc { background: var(--txt-3); }
 .kside-edge:hover { color: var(--acc); }
 .ktopic ul { margin-top: 8px; padding-left: 18px; font-size: 13px; color: var(--txt-2); }
 @media (max-width: 900px) { .kwrap { grid-template-columns: minmax(0, 1fr); } .kside { width: auto; } }
+
+/* 主題關係網(主題整合頁「關係網」分頁) */
+.tgraph-bar { margin-bottom: 8px; }
+.tgraph-bar .dim { color: var(--txt-3); font-size: 13px; margin-left: auto; }
+.tgraph-range { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--txt-2); }
+.tgraph-range input { width: 160px; accent-color: var(--acc); }
+.tgraph-hint { font-size: 12px; color: var(--txt-3); }
+.kgraph.tgraph { height: calc(100dvh - 300px); min-height: 460px; }
+.tgraph-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: stretch; }
+.tgraph-side { width: auto; max-height: calc(100dvh - 300px); min-height: 460px; }
+.tgraph-root.is-full { background: var(--bg); padding: 16px 20px; display: flex; flex-direction: column; }
+.tgraph-root.is-full .tgraph-wrap { flex: 1; min-height: 0; }
+.tgraph-root.is-full .kgraph.tgraph { height: 100%; min-height: 0; }
+.tgraph-root.is-full .tgraph-side { max-height: none; min-height: 0; }
+.tgraph-how { color: var(--txt-2); font-size: 13px; }
+.tgraph-item { display: block; width: 100%; text-align: left; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.tgraph-item:hover .tgraph-item-label { color: var(--acc); }
+.tgraph-item-label { display: block; font-weight: 650; font-size: 14px; color: var(--txt); }
+.tgraph-item-pair { display: block; font-size: 12px; color: var(--txt-3); margin-top: 2px; }
+.tgraph-item-sum { display: block; font-size: 13px; color: var(--txt-2); margin-top: 4px; }
+.tgraph-summary { font-size: 14px; line-height: 1.7; margin: 8px 0 10px; }
+.tgraph-group { border-top: 1px solid var(--line); padding: 10px 0 4px; }
+.tgraph-group-theme { font-weight: 650; font-size: 14px; }
+.tgraph-group p { color: var(--txt-2); font-size: 13px; margin: 4px 0 6px; }
+.tgraph-group details summary, .tgraph-others summary { cursor: pointer; font-size: 12px; color: var(--acc); padding: 2px 0; }
+.tgraph-others { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 6px; }
+@media (max-width: 1100px) { .tgraph-wrap { grid-template-columns: minmax(0, 1fr); } .tgraph-side { max-height: none; min-height: 0; } }
+.tgraph-w { display: inline-block; min-width: 26px; color: var(--txt-3); font-size: 12px; }
+.tgraph-link { color: var(--acc); text-align: left; font: inherit; }
+.tgraph-link:hover { text-decoration: underline; }
+.tgraph-rels { margin: 2px 0 4px; }
+.tgraph-pair { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.tgraph-pair a { color: var(--acc); }
+.tgraph-pair p { color: var(--txt-2); margin-top: 4px; }
+.tgraph-pair-rel { font-size: 12px; font-weight: 600; margin-bottom: 2px; }
 
 /* ── 雙欄對照(論文頁 ?link=) ── */
 .paper-layout.compare { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; max-width: 1720px; }
@@ -1428,7 +1488,7 @@ i.mc-misc { background: var(--txt-3); }
 
 /* Authority ConceptsPage */
 .cp-layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 16px; align-items: start; }
-.cp-rail { padding: 8px; display: grid; gap: 4px; max-height: calc(100vh - 200px); overflow-y: auto; position: sticky; top: 16px; }
+.cp-rail { padding: 8px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: calc(100vh - 200px); overflow-y: auto; position: sticky; top: 16px; }
 .cp-rail-item {
   text-align: left; padding: 10px 12px; border-radius: var(--r-ctl); width: 100%;
   transition: background .15s;
@@ -1718,7 +1778,7 @@ i.mc-misc { background: var(--txt-3); }
 
 /* ── 3 秒看懂：直白導讀與實戰規則樣式 ── */
 .cp-rail-plain {
-  font-size: 12px; line-height: 1.45; color: var(--txt-2); margin-top: 3px;
+  font-size: 13px; line-height: 1.55; color: var(--txt-2); margin-top: 4px;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .cp-plain-hero {
@@ -1775,11 +1835,11 @@ i.mc-misc { background: var(--txt-3); }
   display: flex; align-items: center; gap: 12px; flex: none;
   padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--bg);
 }
-.digest-embed-bar strong { font-size: 14px; font-weight: 650; }
+.digest-embed-bar strong { font-size: 17px; font-weight: 650; }
 .digest-embed-tabs { display: flex; gap: 4px; }
 .digest-embed-tabs button {
-  padding: 5px 12px; border-radius: 999px; border: 1px solid transparent;
-  background: none; color: var(--txt-2); font-size: 13px; cursor: pointer;
+  min-height: 36px; padding: 5px 12px; border-radius: 999px; border: 1px solid transparent;
+  background: none; color: var(--txt-2); font-size: 15px; cursor: pointer;
 }
 .digest-embed-tabs button[aria-selected="true"] { border-color: var(--line); color: var(--txt); background: var(--surface, transparent); font-weight: 600; }
 .digest-embed-spacer { flex: 1; }
@@ -1793,3 +1853,89 @@ i.mc-misc { background: var(--txt-3); }
   .digest-embed { height: calc(100dvh - 53px); }
   .digest-embed-bar { padding: 8px 12px; }
 }
+
+/* ── 概念整合:概念頁(文章式閱讀) ──
+   由上而下:白話 → 為什麼/例子 → 定義與範圍 → 運作 → 論文證據 → 限制 → 相關概念 → 出處與參考資料。
+   區塊之間用留白與細線分隔,不再層層加框;行長控制在約 40 個中文字。 */
+.cpa { padding: 32px 40px 28px; display: block; }
+.cpa > * { max-width: 44em; }
+.cpa-head { margin-bottom: 18px; }
+.cpa-eyebrow { font-size: 12.5px; color: var(--txt-3); letter-spacing: 0.02em; margin-bottom: 6px; }
+.cpa-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.cpa-title-row h2 { font-size: 28px; line-height: 1.3; font-weight: 700; letter-spacing: -0.01em; }
+.cpa-en { color: var(--txt-3); font-size: 14px; margin-top: 4px; }
+.cpa-lead { font-size: 19px; line-height: 1.7; font-weight: 500; color: var(--txt); margin: 4px 0 18px; }
+.cpa-facts { display: grid; grid-template-columns: 6.5em 1fr; gap: 10px 16px; margin: 0 0 8px; padding: 16px 0 4px; border-top: 1px solid var(--line); }
+.cpa-facts dt { font-size: 13px; font-weight: 650; color: var(--txt-3); padding-top: 2px; }
+.cpa-facts dd { font-size: 15.5px; line-height: 1.8; color: var(--txt-2); }
+.cpa-sec { margin-top: 36px; }
+.cpa-sec > h3 { font-size: 18px; font-weight: 700; margin-bottom: 12px; display: flex; align-items: baseline; gap: 8px; }
+.cpa-sec > h4 { font-size: 14px; font-weight: 650; color: var(--txt-2); margin: 16px 0 6px; display: flex; align-items: center; gap: 6px; }
+.cpa-sec > p { font-size: 15.5px; line-height: 1.8; color: var(--txt); margin-bottom: 10px; }
+.cpa-count { font-size: 13px; font-weight: 500; color: var(--txt-3); }
+.cpa-scope { list-style: none; display: grid; gap: 8px; margin-top: 12px; }
+.cpa-scope li { display: grid; grid-template-columns: 18px 1fr; gap: 8px; font-size: 15px; line-height: 1.75; color: var(--txt-2); }
+.cpa-scope li svg { margin-top: 5px; }
+.cpa-scope li.is-in svg { color: var(--ok); }
+.cpa-scope li.is-out svg { color: var(--hl); }
+.cpa-scope b { font-weight: 650; color: var(--txt); margin-right: 6px; }
+.cpa-steps { list-style: none; counter-reset: step; display: grid; gap: 14px; }
+.cpa-steps li { counter-increment: step; display: grid; grid-template-columns: 28px 1fr; column-gap: 12px; font-size: 15.5px; line-height: 1.75; color: var(--txt-2); }
+.cpa-steps li::before {
+  content: counter(step); grid-row: span 2; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--acc-soft); color: var(--acc); font-size: 13px; font-weight: 700; display: grid; place-items: center; margin-top: 1px;
+}
+.cpa-steps b { display: block; font-weight: 650; color: var(--txt); }
+.cpa-evgroup + .cpa-evgroup { margin-top: 18px; }
+.cpa-evsrc { font-size: 13.5px; font-weight: 600; color: var(--txt-2); margin-bottom: 8px; }
+.cpa-evsrc a { color: var(--acc); }
+.cpa-evsrc a:hover { text-decoration: underline; }
+.cpa-claims { list-style: none; display: grid; gap: 0; border-left: 2px solid var(--line-strong); }
+.cpa-claims li { padding: 10px 0 10px 16px; font-size: 15px; line-height: 1.75; color: var(--txt); }
+.cpa-claims li + li { border-top: 1px solid var(--line); }
+.cpa-metric { display: block; font-size: 15px; font-weight: 700; color: var(--acc); margin-bottom: 2px; font-variant-numeric: tabular-nums; }
+.cpa-evtype { display: inline-block; margin-left: 8px; font-size: 12px; color: var(--txt-3); white-space: nowrap; }
+.cpa-list { padding-left: 1.2em; display: grid; gap: 6px; font-size: 15px; line-height: 1.75; color: var(--txt-2); }
+.cpa-list li::marker { color: var(--txt-3); }
+.cpa-rel { display: grid; grid-template-columns: 6.5em 1fr; gap: 10px 16px; align-items: baseline; }
+.cpa-rel dt { font-size: 13px; font-weight: 650; color: var(--txt-3); }
+.cpa-rel dd { display: flex; flex-wrap: wrap; gap: 6px; }
+.cpa-chip {
+  display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 13.5px;
+  background: var(--surface-2); color: var(--txt); border: 1px solid var(--line); transition: border-color .15s, color .15s;
+}
+.cpa-chip:hover { border-color: var(--acc-line); color: var(--acc); }
+.cpa-ref { padding-top: 20px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.cpa-ref details summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--txt-2); padding: 4px 0; }
+.cpa-ref details[open] summary { margin-bottom: 10px; }
+.cpa-srcgroup + .cpa-srcgroup { margin-top: 12px; }
+.cpa-loc { color: var(--txt-3); font-size: 13px; }
+.cpa-sec > p.cpa-meta { font-size: 13px; line-height: 1.7; color: var(--txt-3); margin: 0; }
+.cpa-meta svg { vertical-align: -2px; margin-right: 4px; }
+.cpa-meta a { color: var(--acc); }
+.cpa-meta code { font-family: var(--mono); font-size: 12px; }
+.cpa-notes { list-style: none; display: grid; gap: 8px; margin-bottom: 10px; font-size: 14.5px; line-height: 1.7; }
+.cpa-notes .num { color: var(--txt-3); font-size: 12px; margin-right: 10px; }
+.cpa-noteform { display: flex; gap: 8px; }
+.cpa-noteform .input { flex: 1; }
+@media (max-width: 760px) {
+  .cpa { padding: 20px 18px; }
+  .cpa-facts, .cpa-rel { grid-template-columns: 1fr; gap: 4px; }
+  .cpa-facts dd, .cpa-rel dd { margin-bottom: 8px; }
+}
+.tgraph-pick { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--txt-2); }
+.tgraph-pick select { height: 34px; max-width: 320px; font-size: 13.5px; }
+.tgraph-item-label.tgraph-link { display: block; font-weight: 650; font-size: 14px; color: var(--txt); }
+.tgraph-item-label.tgraph-link:hover { color: var(--acc); }
+.tgraph-item-pair .tgraph-link { font-size: 12px; color: var(--acc); }
+.tgraph-domains { display: flex; flex-wrap: wrap; gap: 6px; }
+.tgraph-domains button {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); font-size: 13.5px; font-weight: 600; transition: background .15s, border-color .15s;
+}
+.tgraph-domains button:hover { border-color: currentColor; }
+.tgraph-domains button.on { color: #fff; }
+.tgraph-domains button .num { font-size: 11.5px; opacity: 0.75; }
+.tgraph-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13.5px; }
+.tgraph-crumbs span { display: inline-flex; align-items: center; gap: 4px; }
+.tgraph-crumbs svg { color: var(--txt-3); }

@@ -52,7 +52,7 @@ export function Empty({ icon, title, children, action }: {
   )
 }
 
-function errMsg(error: unknown) {
+export function errMsg(error: unknown) {
   const e = error as { response?: { status?: number; data?: { detail?: string } }; message?: string }
   if (e?.response?.data?.detail) return String(e.response.data.detail)
   if (e?.response?.status) return `伺服器回應 ${e.response.status}`

@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, Books, CaretRight, CheckCircle, MagnifyingGlass, Plus, ShieldCheck, Warning } from '@phosphor-icons/react'
 import {
@@ -7,6 +7,7 @@ import {
   type AreaSummary, type TopicDetail, type TopicPaper, type TopicSummary,
 } from '../api/client'
 import FusionBuilder from '../components/FusionBuilder'
+import TopicGraph from '../components/TopicGraph'
 import SynthesisView from '../components/SynthesisView'
 import TopicDigest, { topicMap } from '../components/TopicDigest'
 import { RoutePaperRow, headline } from '../components/PaperDigest'
@@ -206,6 +207,9 @@ function TopicReader({
 }) {
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['topic', tid], queryFn: () => getTopic(tid) })
   const { hash } = useLocation()
+  const navigate = useNavigate()
+  // 舊網址指向已被合併的子主題時,API 回傳合併後的主題 → 換成新網址
+  useEffect(() => { if (data && data.id !== tid) navigate(topicHref(data.id), { replace: true }) }, [data, tid, navigate])
   const [tab, setTab] = useState<Tab>('methods')
   useEffect(() => { window.scrollTo({ top: 0 }); setTab('methods') }, [tid])
   // 左欄點方法 → #m-<i>:切到「依方法」並捲到該區
@@ -432,12 +436,19 @@ function Landing({ onCreateFusion }: { onCreateFusion: () => void }) {
   const lintQ = useQuery({ queryKey: ['klint'], queryFn: getKnowledgeLint, enabled: showLint })
   const tById = new Map((topics.data ?? []).map((t) => [t.id, t]))
   const synthList = (topics.data ?? []).filter((t) => t.style === 'synthesis-v2')
+  const [sp, setSp] = useSearchParams()
+  const view = sp.get('view') === 'graph' ? 'graph' : 'map'
+  const setView = (v: 'map' | 'graph') => setSp(v === 'graph' ? { view: 'graph' } : {}, { replace: true })
   return (
     <>
       <PageHead title="主題整合">
         主動針對研究問題挑選筆記建立四層融合（綜合矩陣 × 論證關係 × SKOS 概念 × 待驗證假說），或瀏覽會議主題地圖。
       </PageHead>
       <div className="toolbar" style={{ marginBottom: 18 }}>
+        <div className="seg" role="tablist" aria-label="檢視方式">
+          <button role="tab" aria-selected={view === 'map'} className={view === 'map' ? 'on' : ''} onClick={() => setView('map')}>主題地圖</button>
+          <button role="tab" aria-selected={view === 'graph'} className={view === 'graph' ? 'on' : ''} onClick={() => setView('graph')}>關係網</button>
+        </div>
         <button type="button" className="btn btn-primary" onClick={onCreateFusion}>
           <Plus size={16} />新建問題融合
         </button>
@@ -446,7 +457,9 @@ function Landing({ onCreateFusion }: { onCreateFusion: () => void }) {
         </button>
       </div>
 
-      {showLint && (
+      {view === 'graph' && <TopicGraph />}
+
+      {view === 'map' && showLint && (
         <div className="panel syn-lint-panel fade-in">
           <div className="syn-drawer-head">
             <h3>知識庫稽核報告</h3>
@@ -477,7 +490,7 @@ function Landing({ onCreateFusion }: { onCreateFusion: () => void }) {
         </div>
       )}
 
-      {synthList.length > 0 && (
+      {view === 'map' && synthList.length > 0 && (
         <section style={{ marginBottom: 28 }}>
           <h2 style={{ fontSize: 16, fontWeight: 650, marginBottom: 10 }}>問題導向融合筆記（Synthesis v2）</h2>
           <div className="area-cards">
@@ -496,8 +509,8 @@ function Landing({ onCreateFusion }: { onCreateFusion: () => void }) {
         </section>
       )}
 
-      {topics.data && topics.data.length === 0 && <Empty icon={<Books size={22} />} title="還沒有主題整合筆記" />}
-      <div className="area-cards">
+      {view === 'map' && topics.data && topics.data.length === 0 && <Empty icon={<Books size={22} />} title="還沒有主題整合筆記" />}
+      {view === 'map' && <div className="area-cards">
         {areas.data?.map((a) => (
           <Link key={a.id} to={topicHref(a.id)} className="panel topic-card area-card">
             <div className="topic-card-head"><h3>{a.name}</h3><span className="num">{fmt(a.n_papers)} 篇</span></div>
@@ -508,13 +521,16 @@ function Landing({ onCreateFusion }: { onCreateFusion: () => void }) {
             </ul>
           </Link>
         ))}
-      </div>
+      </div>}
     </>
   )
 }
 
 export default function TopicsPage() {
   const { tid } = useParams()
+  const [sp] = useSearchParams()
+  // 「關係網」分頁本身就能導覽所有主題,收起左側清單,把寬度留給圖
+  const graphView = !tid && sp.get('view') === 'graph'
   const [builderOpen, setBuilderOpen] = useState(false)
   const [augmentTarget, setAugmentTarget] = useState<{ id: string; name: string; question: string; paperIds: string[] } | undefined>(undefined)
   const [railCollapsed, setRailCollapsed] = useState(() => Boolean(tid?.startsWith('fusion:')))
@@ -538,8 +554,8 @@ export default function TopicsPage() {
   }
 
   return (
-    <div className={`topics-layout${tid ? ' has-sel' : ''}${railCollapsed && tid ? ' rail-collapsed' : ''}`}>
-      {!(railCollapsed && tid) && <Rail sel={tid} onCreateFusion={openCreate} />}
+    <div className={`topics-layout${tid ? ' has-sel' : ''}${(railCollapsed && tid) || graphView ? ' rail-collapsed' : ''}`}>
+      {!(railCollapsed && tid) && !graphView && <Rail sel={tid} onCreateFusion={openCreate} />}
       <div className="topics-main">
         {tid ? (
           <>

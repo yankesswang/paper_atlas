@@ -93,8 +93,8 @@ def test_figure_and_compose_progress_survive_retried_submission(gcc, runner):
     api, submissions, _, _ = gcc
     script = """
 import os
-from paper_atlas.notes import note_progress
-from paper_atlas.notes import paper_notes
+from pipelines.notes import note_progress
+from pipelines.notes import paper_notes
 api = os.environ["TEST_GCC"]
 note_progress.stage("figures", figure_total=1)
 figures = [{"data": b"png", "fname": "figure.png", "caption": ""}]
@@ -121,7 +121,7 @@ def test_cancel_waits_for_all_in_flight_gcc_jobs(gcc, runner, monkeypatch):
     script = """
 import os
 from concurrent.futures import ThreadPoolExecutor
-from paper_atlas.notes import note_progress
+from pipelines.notes import note_progress
 from tagging.llm import gcc_chat
 note_progress.stage("extract")
 try:

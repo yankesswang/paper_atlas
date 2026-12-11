@@ -16,8 +16,8 @@ import numpy as np
 from . import db
 from .llm import LLMProvider
 
-# notes 目錄:repo 根 / notes(backend/app/store.py → 上三層是 repo 根)
-NOTES_DIR = Path(__file__).resolve().parents[2] / "notes"
+# notes 目錄:預設 repo 根 / notes(backend/app/store.py → 上三層是 repo 根),可用 PAPER_NOTES_DIR 覆寫
+NOTES_DIR = Path(os.environ.get("PAPER_NOTES_DIR", str(Path(__file__).resolve().parents[2] / "notes")))
 # 新版筆記(paper_notes_v2.py,依 note-paper.md)存在 Obsidian vault;note_path 以 "vault:" 前綴標記
 VAULT_PREFIX = "vault:"
 VAULT_NOTES_DIR = Path(os.environ.get(
@@ -34,6 +34,14 @@ def resolve_note(note_path: str) -> Path | None:
         return p if p.resolve().is_relative_to(base.resolve()) else None
     except Exception:  # noqa: BLE001
         return None
+
+
+def note_exists(note_path: str | None) -> bool:
+    """note_path 有填且檔案真的存在(避免 DB 有路徑但檔案已不在時誤標「有筆記」)。"""
+    if not note_path:
+        return False
+    p = resolve_note(note_path)
+    return bool(p and p.is_file())
 
 # 「記憶 Benchmark」facet:人工挑選的、以 LoCoMo/LongMemEval 等記憶類基準評測的
 # agent-memory 論文白名單(以 note_path 檔名片段比對)。啟動時附掛 m["benchmarks"]。
@@ -113,6 +121,15 @@ class Store:
     def __init__(self, llm: LLMProvider):
         self.llm = llm
         self.meta, emb = db.load_meta(with_emb=True)
+        # 筆記檔不存在的 note_path 視同沒筆記(只改記憶體,不動 DB)
+        dangling = 0
+        for m in self.meta:
+            if m.get("note_path") and not note_exists(m["note_path"]):
+                m["note_path"] = ""
+                dangling += 1
+        if dangling:
+            print(f"warning: {dangling} papers have note_path but the note file is missing "
+                  f"(NOTES_DIR={NOTES_DIR})")
         if not self.meta:
             emb = emb.reshape(0, 0)
         self.emb = emb / np.maximum(np.linalg.norm(emb, axis=1, keepdims=True), 1e-9)

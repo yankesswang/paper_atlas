@@ -14,7 +14,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 import numpy as np
 
 from . import db
-from paper_atlas.paper_dedupe import authors_overlap, norm_title, title_key
+from pipelines.paper_dedupe import authors_overlap, norm_title, title_key
 from .store import resolve_note
 
 CONF = "single-paper"
@@ -128,7 +128,7 @@ def read_metadata(source: Source) -> dict:
 
 
 def read_pdf(source: Source) -> tuple[str, bytes]:
-    from paper_atlas.notes.paper_notes import _pdftotext
+    from pipelines.notes.paper_notes import _pdftotext
 
     try:
         pdf = download(source.pdf, MAX_PDF)

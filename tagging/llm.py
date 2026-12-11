@@ -24,6 +24,8 @@ def _post(url: str, body: dict, timeout: int = 300, tries: int = 4, token: str =
     if url.endswith("/chat/completions") and (source := os.environ.get("TAG_GCC_SOURCE")):
         headers["X-GCC-Source"] = source
         headers["X-GCC-Priority"] = os.environ.get("GCC_PRIORITY", "10")
+    elif url.endswith("/chat/completions") and (prio := os.environ.get("GCC_PRIORITY")):
+        headers["X-GCC-Priority"] = prio  # 直接走 OpenAI 相容端點時也能指定 GCC 優先序(0–10,8 以上為高)
     if token:
         headers["Authorization"] = f"Bearer {token}"
     if idempotency_key:
@@ -58,7 +60,7 @@ def gcc_chat(api: str, body: dict, token: str = "") -> str:
 
     from gpu_control_center_client import GCCClient, GCCUncertainError
 
-    from paper_atlas.notes import note_progress
+    from pipelines.notes import note_progress
 
     client = GCCClient(api.rstrip("/").removesuffix("/v1"), token=token,
                        source=os.environ.get("TAG_GCC_SOURCE", "paper-atlas-notes"))

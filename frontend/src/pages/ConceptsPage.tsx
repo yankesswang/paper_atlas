@@ -8,7 +8,7 @@ import {
 import { paperHref } from '../components/PaperCard'
 import { parseScopeBoundary, splitStepLabel, toBullets } from '../components/textBullets'
 import { Empty, ErrorState, PageHead, TextSkeleton, fmt } from '../components/ui'
-import type { ConceptSummary } from '../types'
+import type { ConceptPageDetail, ConceptSummary } from '../types'
 
 const STEP = 40
 
@@ -91,35 +91,30 @@ function AuthorityConceptDetail({ slug }: { slug: string }) {
   const defBullets = toBullets(data.definition || '')
   const mechBullets = toBullets(data.mechanism || '')
 
+  // 出處:依論文分組,合併同一篇裡說法重複的條目
+  const sources = groupSources(data.relative_index)
+  // 論文證據:依論文分組,關鍵數字放前面
+  const claimGroups = groupClaims(data.claims)
+  const hasRelations = data.broader.length + data.narrower.length + data.related.length > 0
+
   return (
-    <div className="panel cp-detail fade-in">
-      <header className="cp-detail-head">
-        <div className="cp-head-main">
-          <div className="meta" style={{ marginBottom: 6 }}>
-            <span className="tag tag-agent">v{data.revision}</span>
-            <span className="tag">{data.relative_index.length} 個相對索引定位</span>
-            <span className="tag">{data.syntheses.length} 篇引用融合</span>
-          </div>
-          <h2>{data.canonical_zh}</h2>
-          {data.canonical_en && <div className="dim">{data.canonical_en} · <code>{data.slug}</code></div>}
-          {data.aliases.length > 0 && !editing && (
-            <div className="cp-alias-inline">
-              <Tag size={13} />
-              <span>見：</span>
-              {data.aliases.map((a) => (
-                <span key={a} className="cp-alias-tag">{a}</span>
-              ))}
-            </div>
-          )}
+    <article className="panel cpa fade-in">
+      <header className="cpa-head">
+        <div className="cpa-eyebrow">
+          概念 · 出現在 {sources.length} 篇論文{data.syntheses.length > 0 && ` · ${data.syntheses.length} 個問題融合引用`}
         </div>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing((v) => !v)}>
-          <PencilSimple size={14} />{editing ? '完成編輯' : '編輯詞表'}
-        </button>
+        <div className="cpa-title-row">
+          <h2>{data.canonical_zh}</h2>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing((v) => !v)}>
+            <PencilSimple size={14} />{editing ? '完成編輯' : '編輯'}
+          </button>
+        </div>
+        {data.canonical_en && <div className="cpa-en">{data.canonical_en}</div>}
       </header>
 
       {editing && (
-        <section className="panel cp-editor-box fade-in">
-          <h3>編輯詞表與權威別名</h3>
+        <section className="cp-editor-box fade-in">
+          <h3>編輯概念</h3>
           <div className="cp-aliases">
             {data.aliases.map((a) => (
               <span key={a} className="sel-chip">
@@ -129,16 +124,8 @@ function AuthorityConceptDetail({ slug }: { slug: string }) {
                 </button>
               </span>
             ))}
-            <form
-              className="cp-alias-add"
-              onSubmit={(e) => { e.preventDefault(); addAlias() }}
-            >
-              <input
-                className="input"
-                value={newAlias}
-                onChange={(e) => setNewAlias(e.target.value)}
-                placeholder="新增別名或縮寫…"
-              />
+            <form className="cp-alias-add" onSubmit={(e) => { e.preventDefault(); addAlias() }}>
+              <input className="input" value={newAlias} onChange={(e) => setNewAlias(e.target.value)} placeholder="新增別名或縮寫…" />
               <button type="submit" className="btn btn-ghost btn-sm" disabled={!newAlias.trim() || patchM.isPending}>
                 <Plus size={14} />加入
               </button>
@@ -156,96 +143,50 @@ function AuthorityConceptDetail({ slug }: { slug: string }) {
             <span>核心定義</span>
             <textarea className="input fusion-textarea" rows={3} value={defDraft} onChange={(e) => setDefDraft(e.target.value)} />
           </label>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={patchM.isPending}
-              onClick={() => patchM.mutate({ plain_summary: plainDraft, scope_note: scopeDraft, definition: defDraft })}
-            >
-              儲存詞表修訂
+          <div>
+            <button type="button" className="btn btn-primary btn-sm" disabled={patchM.isPending}
+              onClick={() => patchM.mutate({ plain_summary: plainDraft, scope_note: scopeDraft, definition: defDraft })}>
+              儲存
             </button>
           </div>
         </section>
       )}
 
-      {/* 3 秒看懂：一句白話 + 解決痛點 + 具體例子 */}
-      {(data.plain_summary || data.why_it_matters || data.concrete_example) && (
-        <section className="cp-plain-hero">
-          {data.plain_summary && (
-            <div className="cp-plain-lead">
-              <span className="cp-plain-badge">一句白話</span>
-              <p>{data.plain_summary}</p>
-            </div>
-          )}
-          {(data.why_it_matters || data.concrete_example) && (
-            <div className="cp-plain-meta">
-              {data.why_it_matters && (
-                <div className="cp-plain-row">
-                  <strong>解決痛點</strong>
-                  <span>{data.why_it_matters}</span>
-                </div>
-              )}
-              {data.concrete_example && (
-                <div className="cp-plain-row">
-                  <strong>舉個例子</strong>
-                  <span>{data.concrete_example}</span>
-                </div>
-              )}
-            </div>
-          )}
-        </section>
+      {data.plain_summary && <p className="cpa-lead">{data.plain_summary}</p>}
+      {(data.why_it_matters || data.concrete_example) && (
+        <dl className="cpa-facts">
+          {data.why_it_matters && (<><dt>為什麼需要它</dt><dd>{data.why_it_matters}</dd></>)}
+          {data.concrete_example && (<><dt>舉個例子</dt><dd>{data.concrete_example}</dd></>)}
+        </dl>
       )}
 
-      {/* 核心速覽雙欄條列卡：左定義、右範圍界定 */}
       {(defBullets.length > 0 || scope.includes.length > 0 || scope.excludes.length > 0) && (
-        <section className="cp-hero-grid">
-          {defBullets.length > 0 && (
-            <div className="cp-summary-card">
-              <h3>核心定義</h3>
-              <ul className="cp-bullet-list">
-                {defBullets.map((b, i) => <li key={i}>{b}</li>)}
-              </ul>
-            </div>
-          )}
+        <section className="cpa-sec">
+          <h3>它是什麼</h3>
+          {defBullets.map((b, i) => <p key={i}>{b}</p>)}
           {(scope.includes.length > 0 || scope.excludes.length > 0) && (
-            <div className="cp-summary-card cp-scope-card">
-              <h3>範圍界定</h3>
-              {scope.includes.length > 0 && (
-                <div className="cp-scope-group is-in">
-                  <div className="cp-scope-lbl"><Check size={13} weight="bold" /> 涵蓋範圍</div>
-                  <ul className="cp-bullet-list">
-                    {scope.includes.map((b, i) => <li key={i}>{b}</li>)}
-                  </ul>
-                </div>
-              )}
-              {scope.excludes.length > 0 && (
-                <div className="cp-scope-group is-out">
-                  <div className="cp-scope-lbl"><Prohibit size={13} weight="bold" /> 邊界排除 / 區別</div>
-                  <ul className="cp-bullet-list">
-                    {scope.excludes.map((b, i) => <li key={i}>{b}</li>)}
-                  </ul>
-                </div>
-              )}
-            </div>
+            <ul className="cpa-scope">
+              {scope.includes.map((b, i) => (
+                <li key={`i${i}`} className="is-in"><Check size={14} weight="bold" aria-hidden /><span><b>包含</b>{b.replace(/^包含[:：]\s*/, '')}</span></li>
+              ))}
+              {scope.excludes.map((b, i) => (
+                <li key={`e${i}`} className="is-out"><Prohibit size={14} weight="bold" aria-hidden /><span><b>不包含</b>{b.replace(/^不包含[:：]\s*/, '')}</span></li>
+              ))}
+            </ul>
           )}
         </section>
       )}
 
-      {/* 運作機制編號條列 */}
       {mechBullets.length > 0 && (
-        <section className="cp-sec">
-          <h3>運作機制與做法重點</h3>
-          <ol className="cp-step-list">
+        <section className="cpa-sec">
+          <h3>怎麼運作</h3>
+          <ol className="cpa-steps">
             {mechBullets.map((b, i) => {
               const part = splitStepLabel(b)
               return (
                 <li key={i}>
-                  <span className="cp-step-n">{String(i + 1).padStart(2, '0')}</span>
-                  <span>
-                    {part.label && <strong className="cp-step-lbl">{part.label}：</strong>}
-                    {part.body}
-                  </span>
+                  {part.label && <b>{part.label}</b>}
+                  <span>{part.body}</span>
                 </li>
               )
             })}
@@ -253,148 +194,149 @@ function AuthorityConceptDetail({ slug }: { slug: string }) {
         </section>
       )}
 
-      {(data.broader.length > 0 || data.narrower.length > 0 || data.related.length > 0) && (
-        <section className="cp-sec">
-          <h3>SKOS 概念關係（另見）</h3>
-          <div className="cp-skos">
-            {data.broader.length > 0 && (
-              <div><span className="dim">上位詞 (BT)：</span>{data.broader.map((p) => (
-                <Link key={p.slug} to={`/concepts/${encodeURIComponent(p.slug)}`} className="syn-pill">{p.canonical_zh || p.slug}</Link>
-              ))}</div>
-            )}
-            {data.narrower.length > 0 && (
-              <div><span className="dim">下位詞 (NT)：</span>{data.narrower.map((p) => (
-                <Link key={p.slug} to={`/concepts/${encodeURIComponent(p.slug)}`} className="syn-pill">{p.canonical_zh || p.slug}</Link>
-              ))}</div>
-            )}
-            {data.related.length > 0 && (
-              <div><span className="dim">相關詞 (RT)：</span>{data.related.map((p) => (
-                <Link key={p.slug} to={`/concepts/${encodeURIComponent(p.slug)}`} className="syn-pill">{p.canonical_zh || p.slug}</Link>
-              ))}</div>
-            )}
-          </div>
+      {claimGroups.length > 0 && (
+        <section className="cpa-sec">
+          <h3>論文證據 <span className="cpa-count">{data.claims.length} 條</span></h3>
+          {claimGroups.map((g) => (
+            <div key={g.key} className="cpa-evgroup">
+              <div className="cpa-evsrc">
+                {g.href ? <Link to={g.href}>{g.title}</Link> : g.title}
+              </div>
+              <ul className="cpa-claims">
+                {g.claims.map((c) => (
+                  <li key={c.id}>
+                    {c.metric_or_number && <span className="cpa-metric">{c.metric_or_number}</span>}
+                    <span className="cpa-claim">{c.claim}</span>
+                    <span className="cpa-evtype">{EV_LABEL[c.evidence_type] ?? c.evidence_type}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </section>
       )}
-
-      {/* 相對索引：條列卡片 */}
-      <section className="cp-sec">
-        <h3>相對索引（跨來源查找角度與定位）</h3>
-        {data.relative_index.length === 0 ? (
-          <p className="dim">尚無相對索引條目。</p>
-        ) : (
-          <div className="cp-ri-cards">
-            {data.relative_index.map((ri, idx) => {
-              const noteBullets = toBullets(ri.note || '')
-              return (
-                <article key={idx} className="cp-ri-item">
-                  <div className="cp-ri-head">
-                    <strong>{ri.angle}</strong>
-                    {ri.domain_path && <span className="tag">{ri.domain_path}</span>}
-                  </div>
-                  {noteBullets.length > 0 && (
-                    <ul className="cp-bullet-list">
-                      {noteBullets.map((b, bi) => <li key={bi}>{b}</li>)}
-                    </ul>
-                  )}
-                  <div className="cp-ri-foot">
-                    {ri.paper ? (
-                      <Link to={paperHref(ri.paper.conf, ri.paper.pid)} className="syn-pill">
-                        {ri.paper.title_zh || ri.paper.title}
-                      </Link>
-                    ) : (
-                      <span className="tag">{ri.source_title || ri.source_id}</span>
-                    )}
-                    {ri.location && <span className="dim" style={{ fontSize: 12 }}>定位：{ri.location}</span>}
-                  </div>
-                </article>
-              )
-            })}
-          </div>
-        )}
-      </section>
 
       {(data.failure_modes.length > 0 || data.open_questions.length > 0) && (
-        <section className="cp-sec cp-two">
+        <section className="cpa-sec">
+          <h3>限制與待解問題</h3>
           {data.failure_modes.length > 0 && (
-            <div className="cp-callout cp-callout-warn">
-              <h3><Warning size={15} />常見失敗條件</h3>
-              <ul className="cp-bullet-list">{data.failure_modes.map((x, i) => <li key={i}>{x}</li>)}</ul>
-            </div>
+            <>
+              <h4><Warning size={15} aria-hidden />容易失敗的情況</h4>
+              <ul className="cpa-list">{data.failure_modes.map((x, i) => <li key={i}>{x}</li>)}</ul>
+            </>
           )}
           {data.open_questions.length > 0 && (
-            <div className="cp-callout cp-callout-q">
-              <h3><Lightbulb size={15} />尚待回答的問題</h3>
-              <ul className="cp-bullet-list">{data.open_questions.map((x, i) => <li key={i}>{x}</li>)}</ul>
-            </div>
+            <>
+              <h4><Lightbulb size={15} aria-hidden />還沒有答案的問題</h4>
+              <ul className="cpa-list">{data.open_questions.map((x, i) => <li key={i}>{x}</li>)}</ul>
+            </>
           )}
         </section>
       )}
 
-      {data.claims.length > 0 && (
-        <section className="cp-sec">
-          <h3>關聯帶條件主張（Claims · {data.claims.length}）</h3>
-          <div className="syn-claims-grid">
-            {data.claims.map((c) => (
-              <div key={c.id} className="syn-claim">
-                <div className="syn-claim-head">
-                  <span className="syn-ev-badge">{c.evidence_type}</span>
-                  <span className="dim" style={{ fontSize: 12 }}>{c.source_title}</span>
-                </div>
-                <p className="syn-claim-txt">{c.claim}</p>
-                {c.metric_or_number && <div className="syn-claim-num">{c.metric_or_number}</div>}
-              </div>
-            ))}
-          </div>
+      {hasRelations && (
+        <section className="cpa-sec">
+          <h3>相關概念</h3>
+          <dl className="cpa-rel">
+            {data.broader.length > 0 && (<><dt>更廣的概念</dt><dd>{data.broader.map((p) => <ConceptLink key={p.slug} p={p} />)}</dd></>)}
+            {data.narrower.length > 0 && (<><dt>更細的概念</dt><dd>{data.narrower.map((p) => <ConceptLink key={p.slug} p={p} />)}</dd></>)}
+            {data.related.length > 0 && (<><dt>相關概念</dt><dd>{data.related.map((p) => <ConceptLink key={p.slug} p={p} />)}</dd></>)}
+          </dl>
         </section>
       )}
 
-      {data.syntheses.length > 0 && (
-        <section className="cp-sec">
-          <h3>引用此概念的問題融合頁</h3>
-          <div className="syn-pills">
-            {data.syntheses.map((s) => (
-              <Link key={s.id} to={topicHref(s.id)} className="syn-pill">
-                {s.name}（{s.paper_count} 篇）
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <section className="cp-sec">
-        <h3>個人批註</h3>
-        {data.user_notes.length > 0 && (
-          <div className="syn-notes-box" style={{ marginBottom: 10 }}>
-            {data.user_notes.map((n) => (
-              <div key={n.id} className="syn-note-item">
-                <span className="num dim">{n.created_at.slice(0, 10)}</span>
-                <span>{n.text}</span>
+      <section className="cpa-sec cpa-ref">
+        {sources.length > 0 && (
+          <details>
+            <summary>在論文中的出處（{sources.length} 篇）</summary>
+            {sources.map((g) => (
+              <div key={g.key} className="cpa-srcgroup">
+                <div className="cpa-evsrc">{g.href ? <Link to={g.href}>{g.title}</Link> : g.title}</div>
+                <ul className="cpa-list">
+                  {g.entries.map((ri, i) => (
+                    <li key={i}>{ri.angle}{ri.location && <span className="cpa-loc">（{ri.location}）</span>}</li>
+                  ))}
+                </ul>
               </div>
             ))}
-          </div>
+          </details>
         )}
-        <form
-          className="syn-append-form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (!noteText.trim() || noteM.isPending) return
-            noteM.mutate(noteText.trim())
-          }}
-        >
-          <input
-            type="text"
-            value={noteText}
-            onChange={(e) => setNoteText(e.target.value)}
-            placeholder="+ 新增定義補充或實測筆記（Enter 立即寫入）…"
-          />
-          <button type="submit" disabled={!noteText.trim() || noteM.isPending}>
-            Append
-          </button>
+        {data.syntheses.length > 0 && (
+          <p className="cpa-meta">
+            被這些問題融合引用：{data.syntheses.map((s, i) => (
+              <span key={s.id}>{i > 0 && '、'}<Link to={topicHref(s.id)}>{s.name}</Link></span>
+            ))}
+          </p>
+        )}
+        {data.aliases.length > 0 && <p className="cpa-meta"><Tag size={13} aria-hidden /> 也稱作：{data.aliases.join('、')}</p>}
+        <p className="cpa-meta">第 {data.revision} 版 · <code>{data.slug}</code></p>
+      </section>
+
+      <section className="cpa-sec">
+        <h3>我的筆記</h3>
+        {data.user_notes.length > 0 && (
+          <ul className="cpa-notes">
+            {data.user_notes.map((n) => (
+              <li key={n.id}><span className="num">{n.created_at.slice(0, 10)}</span>{n.text}</li>
+            ))}
+          </ul>
+        )}
+        <form className="cpa-noteform" onSubmit={(e) => {
+          e.preventDefault()
+          if (!noteText.trim() || noteM.isPending) return
+          noteM.mutate(noteText.trim())
+        }}>
+          <label className="sr-only" htmlFor="cpa-note">新增筆記</label>
+          <input id="cpa-note" className="input" type="text" value={noteText} onChange={(e) => setNoteText(e.target.value)}
+            placeholder="補充定義或實測心得，按 Enter 儲存" />
+          <button type="submit" className="btn btn-ghost btn-sm" disabled={!noteText.trim() || noteM.isPending}>儲存</button>
         </form>
       </section>
-    </div>
+    </article>
   )
 }
+
+const EV_LABEL: Record<string, string> = {
+  experiment: '實驗', ablation: '消融實驗', theory: '理論', observation: '觀察', speculation: '推測',
+}
+
+function ConceptLink({ p }: { p: { slug: string; canonical_zh: string } }) {
+  return <Link to={`/concepts/${encodeURIComponent(p.slug)}`} className="cpa-chip">{p.canonical_zh || p.slug}</Link>
+}
+
+const hrefOfSource = (id?: string) => {
+  if (!id || !id.includes(':')) return null
+  const i = id.indexOf(':')
+  return paperHref(id.slice(0, i), id.slice(i + 1))
+}
+
+function groupSources(entries: ConceptPageDetail['relative_index']) {
+  const out = new Map<string, { key: string; title: string; href: string | null; entries: ConceptPageDetail['relative_index'] }>()
+  for (const ri of entries) {
+    const key = ri.paper?.id || ri.source_id
+    const g = out.get(key) ?? {
+      key, title: ri.paper ? (ri.paper.title_zh || ri.paper.title) : (ri.source_title || ri.source_id),
+      href: ri.paper ? paperHref(ri.paper.conf, ri.paper.pid) : hrefOfSource(ri.source_id), entries: [],
+    }
+    // 同一篇裡角度說法前 18 字相同或定位相同且內容幾乎一樣,視為重複
+    const norm = (x: string) => x.replace(/\s|[（）()、,，。:：]/g, '').slice(0, 18)
+    if (!g.entries.some((e) => norm(e.angle) === norm(ri.angle))) g.entries.push(ri)
+    out.set(key, g)
+  }
+  return [...out.values()]
+}
+
+function groupClaims(claims: ConceptPageDetail['claims']) {
+  const out = new Map<string, { key: string; title: string; href: string | null; claims: ConceptPageDetail['claims'] }>()
+  for (const c of claims) {
+    const key = c.source_id || c.source_title || '其他'
+    const g = out.get(key) ?? { key, title: c.source_title || c.source_id || '其他來源', href: hrefOfSource(c.source_id), claims: [] }
+    g.claims.push(c)
+    out.set(key, g)
+  }
+  return [...out.values()]
+}
+
 
 export default function ConceptsPage() {
   const { slug } = useParams()
@@ -434,7 +376,7 @@ export default function ConceptsPage() {
   return (
     <div className="page">
       <PageHead title="概念整合">
-        權威概念詞表（SKOS 別名控制 × BT/NT/RT 關係 × 相對索引查找角度），並保留舊版自動概念簇檢索。
+        從論文中整理出的關鍵概念：每個概念用白話說明它是什麼、怎麼運作、有哪些論文證據，以及和其他概念的關係。
       </PageHead>
 
       <div className="toolbar">
@@ -445,7 +387,7 @@ export default function ConceptsPage() {
             className={mode === 'authority' ? 'on' : ''}
             onClick={() => setMode('authority')}
           >
-            權威概念與相對索引 {authQ.data ? <span className="num">({authQ.data.total})</span> : null}
+            概念 {authQ.data ? <span className="num">({authQ.data.total})</span> : null}
           </button>
           <button
             role="tab"
@@ -464,7 +406,7 @@ export default function ConceptsPage() {
             type="search"
             value={filter}
             aria-label="篩選概念"
-            placeholder={mode === 'authority' ? '搜尋概念名、別名（見）或查找角度…' : '搜尋舊版概念簇…'}
+            placeholder={mode === 'authority' ? '搜尋概念名稱或別名…' : '搜尋舊版概念簇…'}
             onChange={(e) => { setFilter(e.target.value); setLimit(STEP) }}
           />
         </div>
@@ -477,7 +419,7 @@ export default function ConceptsPage() {
           <ErrorState error={authQ.error} onRetry={() => authQ.refetch()} />
         ) : !authQ.data?.items.length ? (
           <Empty icon={<Lightbulb size={22} />} title="尚無權威概念頁">
-            到「主題整合」新建一個問題導向融合後，系統會自動依 SKOS 詞表對齊並建立權威概念與相對索引；若已有概念，請調整搜尋字詞。
+            到「主題整合」新建一個問題融合後，系統會自動整理出其中的關鍵概念；若已有概念，請換個搜尋字詞。
           </Empty>
         ) : (
           <div className="cp-layout">
@@ -497,9 +439,6 @@ export default function ConceptsPage() {
                     <div className="cp-rail-plain">{item.plain_summary}</div>
                   ) : (
                     item.canonical_en && <div className="dim" style={{ fontSize: 12 }}>{item.canonical_en}</div>
-                  )}
-                  {item.aliases.length > 0 && (
-                    <div className="cp-rail-alias">見：{item.aliases.slice(0, 3).join(' / ')}</div>
                   )}
                 </button>
               ))}

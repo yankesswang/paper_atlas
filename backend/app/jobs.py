@@ -23,15 +23,17 @@ from pathlib import Path
 from typing import Callable
 from urllib.request import Request, urlopen
 
+from .batch_papers import available_papers, batch_conference_query, conference_papers, picks_records, standalone_conferences
 from .config import settings
 from .db import get_db, key_of
+from .local_batch import standalone_batches
 
 REPO = (Path(settings.PIPELINE_ROOT).expanduser() if settings.PIPELINE_ROOT
         else Path(__file__).resolve().parents[2])
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
-from paper_atlas.ingest import venue_registry  # noqa: E402
-from paper_atlas.notes import note_progress  # noqa: E402
+from pipelines.ingest import venue_registry  # noqa: E402
+from pipelines.notes import note_progress  # noqa: E402
 
 PY = settings.PIPELINE_PYTHON or sys.executable
 CHAT_API = settings.PIPELINE_CHAT_API.rstrip("/")
@@ -52,6 +54,7 @@ STEP_LABELS = {
     "tag": "技術標籤",
     "reload": "更新線上資料",
     "note": "生成深度筆記",
+    "note_batch": "批次生成論文筆記",
     "paper_import": "收錄論文並生成筆記",
     "fusion_claims": "精讀抽主張與分面",
     "fusion_concepts": "SKOS 概念詞表對齊",
@@ -63,6 +66,10 @@ ALWAYS_RERUN = {"check", "reload"}
 
 
 class Cancelled(Exception):
+    pass
+
+
+class BatchPartial(RuntimeError):
     pass
 
 
@@ -86,12 +93,15 @@ def public(doc: dict | None, with_log: bool = False) -> dict | None:
 
 
 class JobRunner:
-    def __init__(self, app):
+    def __init__(self, app, *, lock_fd: int | None = None):
         self.app = app
         self.col = get_db().jobs
         self._lock = threading.Lock()
+        self._runner_lock_fd = lock_fd
+        self._thread: threading.Thread | None = None
         self._proc: subprocess.Popen | None = None
         self._note_cancel_file: Path | None = None
+        self._batch_control_file: Path | None = None
         self._cancel = threading.Event()
         self._active_id: str | None = None
 
@@ -105,6 +115,7 @@ class JobRunner:
                 "服務重啟，請重新送出論文網址。" if d.get("kind") == "paper_import"
                 else "服務重啟，請重新生成筆記。" if d.get("paper")
                 else "服務重啟，請重新啟動筆記融合。" if d.get("kind") == "fusion"
+                else "服務重啟，請用同一份清單重新開始批次。" if d.get("kind") == "note_batch"
                 else "服務重啟，工作被中斷。可以從中斷的步驟續跑。"
             )
             self.col.update_one({"_id": d["_id"]}, {"$set": {
@@ -126,7 +137,7 @@ class JobRunner:
 
     def latest_by_venue(self) -> dict[str, dict]:
         out: dict[str, dict] = {}
-        for d in self.col.find({"paper": {"$exists": False}, "kind": {"$nin": ["fusion", "paper_import"]}}, {"log": 0}).sort("created", -1):
+        for d in self.col.find({"paper": {"$exists": False}, "kind": {"$nin": ["fusion", "paper_import", "note_batch"]}}, {"log": 0}).sort("created", -1):
             out.setdefault(d["venue"], d)
         return out
 
@@ -187,6 +198,71 @@ class JobRunner:
             return self._start(CONF, "單篇論文收錄", ["paper_import"], set(),
                                kind="paper_import", import_user=user, source_url=source.page)
 
+    def batch_lists(self) -> dict[str, Path]:
+        cache = REPO / "cache"
+        candidates = sorted(cache.glob("*_llm_picks.csv")) + [REPO / "note_picks.csv"]
+        return {path.name: path for path in candidates if path.is_file() and not path.is_symlink()}
+
+    def start_batch(self, picks: str, size: int, models: dict[str, str] | None = None) -> dict:
+        with self._lock:
+            if self.active():
+                raise RuntimeError("已有 Paper Atlas 工作在進行。")
+            path = self.batch_lists().get(picks)
+            if path is None:
+                raise FileNotFoundError("找不到這份批次清單。")
+            if any(batch["list_path"] == path.resolve() for batch in standalone_batches(REPO)):
+                raise RuntimeError("這份清單已從命令列啟動。可在進行中暫停或繼續。")
+            return self._start("batch", picks, ["note_batch"], set(),
+                               kind="note_batch", batch={"size": size, "paused": False},
+                               models=models or {"chat": settings.NOTE_CHAT_MODEL, "vision": settings.NOTE_VISION_MODEL})
+
+    def start_conference_batch(
+        self, conf: str, size: int, ai_only: bool, limit: int | None, models: dict[str, str],
+        *, paper_type: str = "", topic: str = "", tech_tags: list[str] | None = None,
+    ) -> dict:
+        with self._lock:
+            if self.active():
+                raise RuntimeError("已有 Paper Atlas 工作在進行。")
+            if conf in standalone_conferences(standalone_batches(REPO)):
+                raise RuntimeError("這個會議已有命令列批次在執行，請等它完成。")
+            papers = get_db().papers
+            first = papers.find_one(batch_conference_query(conf), {"venue": 1})
+            if not first:
+                raise FileNotFoundError("找不到已匯入的會議。")
+            pending = papers.count_documents(available_papers(conf, ai_only, paper_type, topic, tech_tags))
+            if not pending:
+                raise RuntimeError("這個範圍沒有待生成的論文。")
+            label = first.get("venue") or conf
+            return self._start(
+                conf, f"{label} · 生成會議筆記", ["note_batch"], set(), kind="note_batch",
+                batch={"size": size, "paused": False}, models=models,
+                batch_conference={"key": conf, "label": label, "ai_only": ai_only,
+                                  "paper_type": paper_type, "topic": topic, "tech_tags": tech_tags or [],
+                                  "limit": min(limit, pending) if limit is not None else None},
+            )
+
+    def update_batch(self, job_id: str, *, size: int | None, paused: bool | None) -> dict | None:
+        with self._lock:
+            if self._active_id != job_id or self._cancel.is_set():
+                return None
+            doc = self.get(job_id)
+            if not doc or doc.get("kind") != "note_batch":
+                return None
+            batch = dict(doc["batch"])
+            if size is not None:
+                batch["size"] = size
+            if paused is not None:
+                batch["paused"] = paused
+            self._write_batch_control(batch)
+            self.col.update_one({"_id": job_id}, {"$set": {"batch": batch}})
+            return {**doc, "batch": batch}
+
+    def _write_batch_control(self, control: dict) -> None:
+        if path := self._batch_control_file:
+            pending = path.with_suffix(".tmp")
+            pending.write_text(json.dumps(control), encoding="utf-8")
+            pending.replace(path)
+
     def start_fusion(
         self,
         question: str,
@@ -228,21 +304,40 @@ class JobRunner:
         self.col.insert_one(doc)
         self._cancel.clear()
         self._active_id = doc["_id"]
-        threading.Thread(target=self._run, args=(doc, entry), daemon=True,
-                         name=f"pipeline-{key}").start()
+        self._thread = threading.Thread(target=self._run, args=(doc, entry), daemon=True,
+                                        name=f"pipeline-{key}")
+        self._thread.start()
         return doc
 
     def cancel(self, job_id: str) -> bool:
         with self._lock:
             if self._active_id != job_id:
                 return False
-            if self._note_cancel_file is not None:
+            if self._batch_control_file is not None:
+                self._write_batch_control({"stopped": True})
+            elif self._note_cancel_file is not None:
                 self._note_cancel_file.touch()
             elif self._proc and self._proc.poll() is None:
                 self._proc.terminate()
             self._cancel.set()
             self.col.update_one({"_id": job_id}, {"$set": {"cancel_requested": True}})
             return True
+
+    def shutdown(self) -> None:
+        with self._lock:
+            active_id, worker = self._active_id, self._thread
+        try:
+            if active_id is not None:
+                self.cancel(active_id)
+        except Exception:
+            with self._lock:
+                self._cancel.set()
+                if self._proc and self._proc.poll() is None:
+                    self._proc.terminate()
+            raise
+        finally:
+            if worker is not None:
+                worker.join()
 
     # ── 執行 ──
     def _run(self, doc: dict, entry: dict | None) -> None:
@@ -280,10 +375,15 @@ class JobRunner:
                     try:
                         if doc.get("kind") == "paper_import":
                             self._import_paper(doc, emit)
+                        elif doc.get("kind") == "note_batch":
+                            self._run_batch(doc, emit)
                         elif entry is None:
                             self._generate_note(doc, emit)
                         else:
                             self._exec(step["key"], key, entry, emit)
+                    except BatchPartial:
+                        set_step(i, status="partial", ended=now())
+                        raise
                     except BaseException:
                         set_step(i, status="failed", ended=now())
                         raise
@@ -291,6 +391,9 @@ class JobRunner:
         except Cancelled:
             status, error = "cancelled", "已取消。可以稍後從中斷的步驟續跑。"
             emit("已取消")
+        except BatchPartial as e:
+            status, error = "partial", str(e)
+            emit(error)
         except Exception as e:  # noqa: BLE001
             status, error = "failed", str(e)
             emit(f"失敗：{e}")
@@ -330,16 +433,16 @@ class JobRunner:
             out.write_bytes(raw)
             emit(f"{n} 篇 → {out}")
         elif step == "fetch":
-            self._cmd(["-m", "paper_atlas.ingest.fetch_nlp_ai", "--conf", key], emit)
+            self._cmd(["-m", "pipelines.ingest.fetch_nlp_ai", "--conf", key], emit)
         elif step == "abstracts":
-            self._cmd(["-m", "paper_atlas.ingest.venue_pipeline", "--conf", key, "--step", "abstracts"], emit)
+            self._cmd(["-m", "pipelines.ingest.venue_pipeline", "--conf", key, "--step", "abstracts"], emit)
         elif step == "classify":
-            self._cmd(["-m", "paper_atlas.ingest.venue_pipeline", "--conf", key, "--step", "classify",
+            self._cmd(["-m", "pipelines.ingest.venue_pipeline", "--conf", key, "--step", "classify",
                        "--api", CHAT_API, "--model", CHAT_MODEL], emit)
         elif step == "build":
-            self._cmd(["-m", "paper_atlas.ingest.venue_pipeline", "--conf", key, "--step", "build"], emit)
+            self._cmd(["-m", "pipelines.ingest.venue_pipeline", "--conf", key, "--step", "build"], emit)
         elif step == "llm_filter":
-            self._cmd(["-m", "paper_atlas.ingest.llm_filter", "--conf", key, "--adjudicate",
+            self._cmd(["-m", "pipelines.ingest.llm_filter", "--conf", key, "--adjudicate",
                        "--api", CHAT_API, "--model", CHAT_MODEL], emit)
         elif step == "index":
             self._cmd(["rag/build_index.py", "--api", EMB_API], emit)
@@ -355,6 +458,75 @@ class JobRunner:
             n = sum(1 for m in self.app.state.store.meta if m["conf"] == key)
             emit(f"完成：{entry['label']} 共 {n} 篇已上線")
 
+    def _run_batch(self, doc: dict, emit: Callable[[str], None]) -> None:
+        job_id = doc["_id"]
+        gcc = settings.GCC_URL.rstrip("/")
+        api = f"{gcc}/v1"
+        models = doc.get("models") or {"chat": settings.NOTE_CHAT_MODEL, "vision": settings.NOTE_VISION_MODEL}
+        prefix = note_progress.BATCH_PROGRESS_PREFIX
+
+        def on_line(line: str) -> None:
+            if line.startswith(prefix):
+                self.col.update_one({"_id": job_id}, {"$set": {
+                    "batch_progress": json.loads(line.removeprefix(prefix)),
+                }})
+            else:
+                emit(line)
+
+        with tempfile.TemporaryDirectory(prefix="paper-atlas-batch-") as directory:
+            if conference := doc.get("batch_conference"):
+                records = conference_papers(
+                    conference["key"], conference["ai_only"], conference["limit"],
+                    paper_type=conference.get("paper_type", ""), topic=conference.get("topic", ""),
+                    tech_tags=conference.get("tech_tags", []),
+                )
+                source = Path(directory) / "papers.json"
+                source.write_text(json.dumps(records, ensure_ascii=False), encoding="utf-8")
+                args = ["--batch-papers", str(source)]
+            else:
+                picks = self.batch_lists().get(doc["label"])
+                if picks is None:
+                    raise RuntimeError("批次清單已移除。")
+                records = picks_records(picks)
+                args = ["--picks", str(picks)]
+            control_path = Path(directory) / "control.json"
+            with self._lock:
+                if self._cancel.is_set():
+                    raise Cancelled()
+                self._batch_control_file = control_path
+                try:
+                    self._write_batch_control(self.get(job_id)["batch"])
+                except OSError:
+                    self._batch_control_file = None
+                    raise
+            try:
+                self._cmd([
+                    "-m", "pipelines.notes.paper_notes", *args,
+                    "--api", api, "--model", models["chat"],
+                    "--vlm-api", api, "--vlm-model", models["vision"],
+                    "--reasoning-effort", settings.REASONING_EFFORT or "off",
+                    "--gcc-url", gcc, "--batch-control", str(control_path),
+                ], on_line, env={
+                    "TAG_CHAT_API_TOKEN": settings.GCC_API_TOKEN,
+                    "NOTE_VLM_API_TOKEN": settings.GCC_API_TOKEN,
+                })
+            finally:
+                with self._lock:
+                    self._batch_control_file = None
+                if records:
+                    self._refresh_batch_notes(records)
+
+    def _refresh_batch_notes(self, records: list[dict]) -> None:
+        store = self.app.state.store
+        keys = [key_of(record["conf"], record["id"]) for record in records]
+        for paper in get_db().papers.find(
+            {"_id": {"$in": keys}, "note_path": {"$exists": True, "$nin": ["", None]}},
+            {"note_path": 1, "note_version": 1},
+        ):
+            idx = store.by_key.get(paper["_id"])
+            if idx is not None:
+                store.meta[idx].update({key: value for key, value in paper.items() if key != "_id"})
+
     def _generate_note(self, doc: dict, emit: Callable[[str], None]) -> None:
         paper = doc["paper"]
         record = self._run_deep_note(doc["_id"], paper, doc["models"], emit)
@@ -364,7 +536,7 @@ class JobRunner:
     def _run_deep_note(self, job_id: str, paper: str, models: dict, emit: Callable[[str], None],
                        compose_model: str = "", extract_model: str = "") -> dict:
         chat_api = f"{settings.GCC_URL.rstrip('/')}/v1"
-        args = ["-m", "paper_atlas.notes.paper_notes_v2", f"--ids={paper}", f"--vlm-api={chat_api}",
+        args = ["-m", "pipelines.notes.paper_notes_v2", f"--ids={paper}", f"--vlm-api={chat_api}",
                 f"--vlm-model={models['vision']}"]
         if compose_model:
             args.append(f"--compose-model={compose_model}")
@@ -419,7 +591,7 @@ class JobRunner:
         }}})
 
     def _run_fusion(self, doc: dict, emit: Callable[[str], None]) -> None:
-        from paper_atlas.knowledge import fusion_engine
+        from pipelines.knowledge import fusion_engine
 
         jid = doc["_id"]
         step_index = {s["key"]: i for i, s in enumerate(doc["steps"])}
@@ -530,6 +702,7 @@ class JobRunner:
             p = subprocess.Popen(
                 [PY, "-u", *args], cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace", bufsize=1,
+                pass_fds=() if self._runner_lock_fd is None else (self._runner_lock_fd,),
                 env={
                     **os.environ, "PYTHONUNBUFFERED": "1", **(env or {}),
                     "PAPER_PIPELINE_MONGO_URI": settings.PAPER_PIPELINE_MONGO_URI,
@@ -537,14 +710,27 @@ class JobRunner:
                 })
             self._proc = p
         assert p.stdout is not None
-        with p.stdout:
-            for line in p.stdout:
-                emit(line)
-        return p.wait()
+        try:
+            with p.stdout:
+                for line in p.stdout:
+                    emit(line)
+            return p.wait()
+        except BaseException:
+            p.terminate()
+            try:
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+            raise
 
     def _cmd(self, args: list[str], emit: Callable[[str], None], env: dict[str, str] | None = None) -> None:
         rc = self._process(args, emit, env)
-        if self._cancel.is_set():
+        if self._cancel.is_set() or rc == note_progress.CANCEL_EXIT:
             raise Cancelled()
+        if rc == note_progress.BATCH_PARTIAL_EXIT:
+            raise BatchPartial("部分筆記生成失敗，詳見執行記錄。")
+        if rc == note_progress.BATCH_FAILED_EXIT:
+            raise RuntimeError("批次內沒有成功生成的筆記，詳見執行記錄。")
         if rc != 0:
             raise RuntimeError(f"{args[1] if args[0] == '-m' else args[0]} 結束碼 {rc}，詳見執行記錄。")

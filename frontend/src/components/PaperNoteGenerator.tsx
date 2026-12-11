@@ -1,31 +1,12 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowClockwise, NotePencil, StopCircle } from '@phosphor-icons/react'
-import { cancelJob, getNoteModels, getPaperNoteJob, startPaperNote, type NoteModel } from '../api/client'
+import { cancelJob, getNoteModels, getPaperNoteJob, startPaperNote } from '../api/client'
 import { noteProgressLabel } from "../jobProgress"
+import NoteModelSelect from './NoteModelSelect'
 import type { Job } from '../types'
 
 const isRunning = (job?: Job | null) => job?.status === 'queued' || job?.status === 'running'
-
-function ModelSelect({ label, models, value, preferred, onChange }: {
-  label: string; models: NoteModel[]; value: string; preferred: string; onChange: (id: string) => void
-}) {
-  const id = useId()
-  const available = models.some((model) => model.id === value)
-  return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <select id={id} className="input" value={available ? value : ''} onChange={(e) => onChange(e.target.value)}>
-        <option value="" disabled>{value ? `${value} 暫時無法使用` : '請選擇模型'}</option>
-        {models.map((model) => (
-          <option key={model.id} value={model.id}>
-            {model.label} · GCC 自動調度{model.runtimes?.length ? `（${model.runtimes.join('/')}）` : ''}{model.id === preferred ? '（預設）' : ''}
-          </option>
-        ))}
-      </select>
-    </div>
-  )
-}
 
 export default function PaperNoteGenerator({ conf, id }: { conf: string; id: string }) {
   const qc = useQueryClient()
@@ -87,10 +68,10 @@ export default function PaperNoteGenerator({ conf, id }: { conf: string; id: str
           {models.isError && <p className="field-err" role="alert">無法取得 GCC 模型清單。</p>}
           {models.data && (
             <div className="field-grid">
-              <ModelSelect label="文字模型" models={models.data.chat} value={selected.chat}
-                preferred={models.data.defaults.chat} onChange={setChat} />
-              <ModelSelect label="圖表模型" models={models.data.vision} value={selected.vision}
-                preferred={models.data.defaults.vision} onChange={setVision} />
+              <NoteModelSelect label="文字模型" models={models.data.chat} value={selected.chat}
+                onChange={setChat} />
+              <NoteModelSelect label="圖表模型" models={models.data.vision} value={selected.vision}
+                onChange={setVision} />
             </div>
           )}
           <div className="probe-bar">

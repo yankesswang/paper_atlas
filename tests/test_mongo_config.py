@@ -4,11 +4,11 @@ import subprocess
 import sys
 from threading import Event, Lock
 
-from paper_atlas.paths import ROOT
+from pipelines.paths import ROOT
 
 
 def test_mongo_settings_resolve_the_same_checkout_env_from_both_launch_directories(tmp_path):
-    for folder in ("backend", "paper_atlas", "rag", "tagging", "scripts"):
+    for folder in ("backend", "pipelines", "rag", "tagging", "scripts"):
         copytree(ROOT / folder, tmp_path / folder,
                  ignore=ignore_patterns(".env", "__pycache__", "cache", "data", "reports", "eval"))
     (tmp_path / "backend" / ".env").write_text(
@@ -21,7 +21,7 @@ def test_mongo_settings_resolve_the_same_checkout_env_from_both_launch_directori
     }}
     checks = """
 from rag import db
-from paper_atlas.knowledge import fusion_engine, topic_agent, topic_hierarchy, topic_synthesis
+from pipelines.knowledge import fusion_engine, topic_agent, topic_hierarchy, topic_synthesis
 from scripts import dedupe_papers
 assert all(module.get_db is db.get_db for module in (fusion_engine, topic_agent, topic_hierarchy, topic_synthesis))
 assert dedupe_papers.db is db
@@ -51,6 +51,7 @@ def test_background_process_uses_the_web_services_mongo_settings(tmp_path, monke
     monkeypatch.setattr(jobs, "PY", sys.executable)
     runner = object.__new__(jobs.JobRunner)
     runner._lock = Lock()
+    runner._runner_lock_fd = None
     runner._cancel = Event()
     output = []
     code = ("import os; print(os.environ['PAPER_PIPELINE_DB']); "

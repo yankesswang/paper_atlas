@@ -25,7 +25,8 @@ HERE = Path(__file__).resolve().parent
 if __package__ in (None, ""):
     sys.path.insert(0, str(HERE.parent))
 
-from paper_atlas.ingest import venue_registry  # noqa: E402
+from pipelines.ingest import venue_registry  # noqa: E402
+from pipelines.paper_dedupe import dedupe_rows  # noqa: E402
 from rag import db  # noqa: E402
 
 CONFS = {
@@ -113,7 +114,16 @@ def embed(api: str, texts: list[str]) -> list[list[float]]:
                   data=json.dumps({"model": EMB_MODEL, "input": texts}).encode(),
                   headers={"Content-Type": "application/json"})
     with urlopen(req, timeout=300) as r:
-        return [e["embedding"] for e in json.load(r)["data"]]
+        data = json.load(r)["data"]
+    by_index = {}
+    for item in data:
+        index = item.get("index")
+        if type(index) is not int or not 0 <= index < len(texts) or index in by_index:
+            raise ValueError(f"Invalid or repeated embedding index: {index!r}")
+        by_index[index] = item["embedding"]
+    if len(by_index) != len(texts):
+        raise ValueError(f"Expected {len(texts)} embeddings, received {len(by_index)}")
+    return [by_index[index] for index in range(len(texts))]
 
 
 def chat(api: str, system: str, user: str) -> str:
@@ -228,8 +238,9 @@ def load_rows() -> list[dict]:
                         insights[str(d["id"])] = d
                 except json.JSONDecodeError:
                     pass
+        conf_rows = []
         for r in csv.DictReader(csvp.open()):
-            rows.append({
+            conf_rows.append({
                 "id": str(r["id"]), "conf": conf, "venue": venue,
                 "type": r.get("type", ""), "title": r.get("title", ""),
                 "authors": (r.get("authors") or "")[:300],
@@ -244,6 +255,11 @@ def load_rows() -> list[dict]:
                 **{k: insights.get(str(r["id"]), {}).get(k, "") for k in
                    ("insight", "method", "mechanism", "evidence", "applicable")},
             })
+        # 同會議同一篇被列兩次(oral+poster 場次)只收一筆;保留首筆以維持既有行序
+        conf_rows, dropped = dedupe_rows(conf_rows)
+        if dropped:
+            print(f"{conf}: merged {dropped} duplicate listings")
+        rows += conf_rows
     return rows
 
 
@@ -319,7 +335,7 @@ def main() -> None:
     papers = db.get_db().papers
     stored = [d["_id"] for d in papers.find({"conf": {"$ne": "single-paper"}}, {"_id": 1}).sort("seq", 1)]
     done = len(stored)
-    last = papers.find_one({}, {"seq": 1}, sort=[("seq", -1)])
+    last = papers.find_one({}, {"seq": 1, "emb": 1}, sort=[("seq", -1)])
     next_seq = last["seq"] + 1 if last else 0
     if done:
         # resume 依「已入庫筆數」接續，前提是既有論文的行序沒變。
@@ -340,13 +356,13 @@ def main() -> None:
     db.ensure_indexes()
     t0 = time.time()
     total = done
-    dim = 0
+    dim = len(last["emb"]) // 4 if last else None
     for i in range(done, len(rows), args.batch):
         batch = rows[i:i + args.batch]
         texts = [f"{r['title']}\n{r['abstract'] or r['topic']}" for r in batch]
         for attempt in range(3):
             try:
-                vecs = embed(args.api, texts)
+                vecs = db.validate_embeddings(embed(args.api, texts), len(batch), dim)
                 break
             except Exception as e:  # noqa: BLE001
                 if attempt == 2:
@@ -355,12 +371,12 @@ def main() -> None:
                 time.sleep(10)
         db.upsert_papers(batch, vecs, start_seq=next_seq)  # 附加在會議與單篇論文之後，保留既有行序
         next_seq += len(batch)
-        total, dim = i + len(batch), len(vecs[0])
+        total, dim = i + len(batch), vecs.shape[1]
         if (i // args.batch) % 20 == 0:
             rate = (total - done) / max(time.time() - t0, 1)
             print(f"  {total}/{len(rows)} ({rate:.0f}/s "
                   f"ETA {(len(rows)-total)/max(rate,.1)/60:.0f}m)", flush=True)
-    print(f"index built: {total} x {dim} -> MongoDB {db.DB_NAME}.papers")
+    print(f"index built: {total} x {dim or 0} -> MongoDB {db.DB_NAME}.papers")
     print("next: run with --tag-only to add LLM tech tags")
 
 

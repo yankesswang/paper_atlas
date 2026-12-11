@@ -2,7 +2,7 @@ import axios from 'axios'
 import type {
   AskResponse, BrowseParams, BrowseResponse, ConceptSummary, Facets,
   MapPoint, PaperDetail, SearchResponse, Stats, TreeNode, Paper,
-  Job, ProbeInput, ProbeResult, VenueInput, VenuesResponse, CalendarResponse,
+  BatchConference, BatchSettings, ConferenceScope, FacetValue, GccJob, Job, ProbeInput, StandaloneBatch, ProbeResult, VenueInput, VenuesResponse, CalendarResponse,
   LibraryResponse, LibraryItem, LibraryPatch, LibraryCollection,
   FusionCandidate, FusionClaim, SynthesisMatrix, SynthesisRelation,
   SynthesisInsightBlock, SynthesisRevision, SynthesisConceptRef,
@@ -175,6 +175,47 @@ export async function listJobs() {
   return data.jobs
 }
 
+export async function listGccJobs() {
+  const { data } = await api.get<{ jobs: GccJob[] }>('/api/jobs/gcc')
+  return data.jobs
+}
+
+export async function listBatchInputs() {
+  const { data } = await api.get<{
+    standalone: StandaloneBatch[]; occupied_conferences: string[]; max_size: number
+  }>('/api/jobs/batches')
+  return data
+}
+
+export async function pauseStandaloneBatch(id: string, paused: boolean) {
+  await api.patch(`/api/jobs/standalone/${encodeURIComponent(id)}`, { paused })
+}
+
+export async function listBatchConferences() {
+  const { data } = await api.get<{ conferences: BatchConference[] }>('/api/jobs/conferences')
+  return data.conferences
+}
+
+export async function getConferenceScope(conference: string, scope: ConferenceScope) {
+  const { data } = await api.get<{ types: string[]; topics: string[]; tech_tags: FacetValue[]; pending: number }>(
+    `/api/jobs/conferences/${encodeURIComponent(conference)}/scope`,
+    { params: scope, paramsSerializer: { indexes: null } },
+  )
+  return data
+}
+
+export async function startConferenceBatch(
+  conference: string, size: number, scope: ConferenceScope, limit: number | null, models: NoteModelSelection,
+) {
+  const { data } = await api.post<Job>('/api/jobs/conferences', { conference, size, ...scope, limit, ...models })
+  return data
+}
+
+export async function updateNoteBatch(id: string, settings: Partial<BatchSettings>) {
+  const { data } = await api.patch<Job>(`/api/jobs/${encodeURIComponent(id)}/batch`, settings)
+  return data
+}
+
 export async function getJob(id: string) {
   const { data } = await api.get<Job>(`/api/jobs/${id}`)
   return data
@@ -298,6 +339,43 @@ export async function getArea(aid: string) {
   return data
 }
 export const isAreaId = (id: string) => id.startsWith('area:')
+export interface TopicGraphEdge {
+  a: string; b: string; weight: number; relations: Record<string, number>
+  label: string; summary: string; stale: boolean
+}
+export interface TopicGraph {
+  scope: string
+  areas: { id: string; name: string; summary: string }[]
+  topics: { id: string; name: string; summary: string; area: string; n_papers: number; intra: number }[]
+  edges: TopicGraphEdge[]
+  /** 研究領域(topic_domains.py):比大主題更大、可重疊;primary = 以此為主要領域的子主題 */
+  domains: { id: string; name: string; summary: string; topics: string[]; primary: string[] }[]
+  /** 主題樹(topic_tree.py):由資料自動分群、分層;children = 下一層群組,leaf_topics = 直接掛在這層的子主題 */
+  tree: { root: string; nodes: Record<string, TopicTreeNode> } | null
+  summarized: number
+}
+export interface TopicTreeNode {
+  id: string; name: string; summary: string; depth: number
+  children: string[]; leaf_topics: string[]; topics: string[]
+}
+export async function getTopicGraph(scope = '') {
+  const { data } = await api.get<TopicGraph>('/api/knowledge/topic-graph', { params: scope ? { scope } : {} })
+  return data
+}
+export interface TopicLinkPair {
+  a_paper: string; b_paper: string; a_title: string; b_title: string
+  relation: string; a_is_source: boolean; insight: string; confidence: number | null
+}
+export interface TopicLinkDetail {
+  a: string; b: string; weight: number; relations: Record<string, number>
+  label: string; summary: string; stale: boolean
+  groups: { theme: string; takeaway: string; pairs: TopicLinkPair[] }[]
+  others: TopicLinkPair[]; others_total: number
+}
+export async function getTopicLink(a: string, b: string) {
+  const { data } = await api.get<TopicLinkDetail>('/api/knowledge/topic-link', { params: { a, b } })
+  return data
+}
 export async function getTopics() {
   const { data } = await api.get<TopicSummary[]>('/api/knowledge/topics')
   return data

@@ -7,17 +7,14 @@ import {
 import { useTheme, type ThemePref } from '../theme'
 
 const NAV: { label: string; items: { to: string; label: string; icon: Icon }[] }[] = [
+  { label: '每日動態', items: [
+    { to: '/digest', label: 'AI Digest', icon: NewspaperClipping },
+  ] },
   { label: '論文探索', items: [
     { to: '/', label: '搜尋問答', icon: ChatCircleText },
     { to: '/browse', label: '篩選瀏覽', icon: Funnel },
     { to: '/recommend', label: '興趣推薦', icon: Sparkle },
     { to: '/library', label: '共享收藏', icon: BookmarksSimple },
-  ] },
-  { label: '每日動態', items: [
-    { to: '/digest', label: 'AI Digest', icon: NewspaperClipping },
-  ] },
-  { label: '工作', items: [
-    { to: '/jobs', label: '進度中心', icon: ListChecks },
   ] },
   { label: '研究脈絡', items: [
     { to: '/topics', label: '主題整合', icon: Books },
@@ -30,6 +27,9 @@ const NAV: { label: string; items: { to: string; label: string; icon: Icon }[] }
     { to: '/calendar', label: '會議時程', icon: CalendarDots },
     { to: '/venues', label: '會議管理', icon: Buildings },
     { to: '/stats', label: '統計全景', icon: ChartBar },
+  ] },
+  { label: '工作', items: [
+    { to: '/jobs', label: '進度中心', icon: ListChecks },
   ] },
 ]
 

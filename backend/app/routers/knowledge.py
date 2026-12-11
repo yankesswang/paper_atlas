@@ -6,6 +6,8 @@
   GET /api/knowledge/topic/{tid}      子主題整合筆記全文 + 每篇論文 TL;DR 卡片(依方法路線分組)
   GET /api/knowledge/areas            大主題清單(topic_hierarchy.py 產生)
   GET /api/knowledge/area/{aid}       大主題總覽筆記 + 子主題清單
+  GET /api/knowledge/topic-graph      主題層級知識網(子主題為節點,邊=跨主題論文關係合計 + LLM 解讀)
+  GET /api/knowledge/topic-link       一條主題連線的明細(依共同問題分組的論文配對)
   GET /api/knowledge/note-index       筆記檔名(stem)→ 站內路由,供 [[wikilink]] 解析
 """
 from __future__ import annotations
@@ -24,7 +26,7 @@ from pydantic import BaseModel, Field
 from ..db import get_db
 from ..deps import get_store
 from ..jobs import JobRunner, public
-from ..store import Store, resolve_note
+from ..store import Store, note_exists, resolve_note
 
 router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
 
@@ -103,7 +105,7 @@ def paper_links(conf: str, pid: str) -> dict:
         m = meta.get(o, {})
         c, i = _split(o)
         out.append({**_edge_out(e), "other": {"id": o, "conf": c, "pid": i, "title": m.get("title", o), "title_zh": m.get("title_zh") or "",
-                                              "venue": m.get("venue"), "has_note": bool(m.get("note_path"))},
+                                              "venue": m.get("venue"), "has_note": note_exists(m.get("note_path"))},
                     "outgoing": e["source_paper_id"] == me})
     out.sort(key=lambda x: (not x["other"]["has_note"], -(x["confidence"] or 0)))
     topics = [{"id": t["_id"], "name": t["name"], "summary": t.get("summary", "")}
@@ -240,6 +242,8 @@ def _findings(t: dict, stem_of: dict[str, str], label_of: dict[str, str] | None 
 def topic(tid: str) -> dict:
     db = get_db()
     t = db.topics.find_one({"_id": tid})
+    if not t and (al := db.topic_aliases.find_one({"_id": tid})):
+        t = db.topics.find_one({"_id": al["to"]})  # 已被合併的子主題:回傳合併後的主題,前端據 id 轉址
     if not t:
         raise HTTPException(404, "topic not found")
     meta = {p["_id"]: p for p in db.papers.find({"_id": {"$in": t["papers"]}},
@@ -249,7 +253,7 @@ def topic(tid: str) -> dict:
         m = meta.get(pid, {})
         c, i = _split(pid)
         papers.append({"id": pid, "conf": c, "pid": i, "title": m.get("title", pid), "title_zh": m.get("title_zh") or "",
-                       "venue": m.get("venue") or "", "type": m.get("type") or "", "has_note": bool(m.get("note_path")),
+                       "venue": m.get("venue") or "", "type": m.get("type") or "", "has_note": note_exists(m.get("note_path")),
                        "stem": _stem(m["note_path"]) if m.get("note_path") else ""})
     pset = set(t["papers"])
     n_edges = sum(1 for e in db.paper_edges.find({"status": "accepted", "source_paper_id": {"$in": t["papers"]}},
@@ -316,6 +320,92 @@ def areas() -> list[dict]:
     return [{"id": a["_id"], "name": a["name"], "summary": a.get("summary", ""), "scope": a.get("scope", ""),
              "topics": [x for x in a["topics"] if x in n], "n_papers": sum(n.get(x, 0) for x in a["topics"]),
              "has_note": bool(a.get("md"))} for a in db.topic_areas.find({}, {"md": 0}).sort("order", 1)]
+
+
+def _topic_scope(db, scope: str) -> tuple[str, dict]:
+    from pipelines.knowledge import topic_links
+
+    scope = scope or topic_links.default_scope(db)
+    data = topic_links.aggregate(db, scope)
+    if not data["topics"]:
+        raise HTTPException(404, "這個範圍沒有主題")
+    return scope, data
+
+
+@router.get("/topic-graph")
+def topic_graph(scope: str = "") -> dict:
+    """主題層級的知識網:節點=子主題(依大主題分群),邊=兩主題論文之間已驗證關係的合計。
+
+    邊上帶 topic_links.py 由 LLM 寫好的解讀(label / summary);論文配對明細另由 /topic-link 取得。
+    stale=True 表示解讀產生後兩主題間的論文關係又有變動,需要重跑 topic_links。
+    """
+    db = get_db()
+    scope, data = _topic_scope(db, scope)
+    area_ids = data["area_ids"]
+    areas_out = [{"id": a["_id"], "name": a["name"], "summary": a.get("summary", "")} for a in data["areas"]]
+    if any(t.get("area") not in area_ids for t in data["topics"]):
+        areas_out.append({"id": "", "name": "未分大主題", "summary": ""})
+    links = {d["_id"]: d for d in db.topic_links.find({"scope": scope}, {"groups": 0})}
+
+    edges_out = []
+    for (a, b), agg in sorted(data["pairs"].items(), key=lambda kv: -kv[1]["weight"]):
+        ln = links.get(f"{a}|{b}")
+        edges_out.append({"a": a, "b": b, "weight": agg["weight"], "relations": agg["relations"],
+                          "label": ln["label"] if ln else "", "summary": ln["summary"] if ln else "",
+                          "stale": bool(ln) and ln.get("sig") != agg["sig"]})
+    topics_out = [{"id": t["_id"], "name": t["name"], "summary": t.get("summary", ""),
+                   "area": t.get("area") if t.get("area") in area_ids else "",
+                   "n_papers": len(t.get("papers") or []), "intra": data["intra"].get(t["_id"], 0)}
+                  for t in data["topics"]]
+    tids = {t["_id"] for t in data["topics"]}
+    domains_out = [{"id": d["_id"], "name": d["name"], "summary": d.get("summary", ""),
+                    "topics": [x for x in d.get("topics") or [] if x in tids],
+                    "primary": [x for x in d.get("primary") or [] if x in tids]}
+                   for d in db.topic_domains.find({"scope": scope}).sort("order", 1)]
+    tree_doc = db.topic_tree.find_one({"_id": scope}) or {}
+    tree = None
+    if tree_doc.get("nodes"):
+        tree = {"root": tree_doc["root"], "nodes": {
+            k: {"id": k, "name": n.get("name", ""), "summary": n.get("summary", ""), "depth": n.get("depth", 0),
+                "children": n.get("children") or [], "leaf_topics": [x for x in n.get("leaf_topics") or [] if x in tids],
+                "topics": [x for x in n.get("topics") or [] if x in tids]}
+            for k, n in tree_doc["nodes"].items()}}
+    return {"scope": scope, "areas": areas_out, "topics": topics_out, "edges": edges_out,
+            "domains": [d for d in domains_out if d["topics"]], "tree": tree,
+            "summarized": sum(1 for e in edges_out if e["summary"])}
+
+
+@router.get("/topic-link")
+def topic_link(a: str, b: str, scope: str = "", max_pairs: int = Query(8, ge=1, le=50)) -> dict:
+    """一條主題連線的明細:LLM 分好的「共同問題」組(各附論文配對),以及沒被歸組的其他配對。"""
+    if b < a:
+        a, b = b, a
+    db = get_db()
+    scope, data = _topic_scope(db, scope)
+    agg = data["pairs"].get((a, b))
+    if not agg:
+        raise HTTPException(404, "這兩個主題之間沒有論文關係")
+    ln = db.topic_links.find_one({"_id": f"{a}|{b}"}) or {}
+    fresh = ln.get("sig") == agg["sig"]  # 配對有變動時,舊的組別編號對不上,只顯示一般清單
+    groups = ln.get("groups") or [] if fresh else []
+    grouped = {i for g in groups for i in g["pairs"]}
+    others = [i for i in range(len(agg["pairs"])) if i not in grouped][:max_pairs]
+    used = sorted(grouped | set(others))
+    ids = {x for i in used for x in (agg["pairs"][i]["pa"], agg["pairs"][i]["pb"])}
+    titles = {p["_id"]: p.get("title_zh") or p.get("title") or p["_id"]
+              for p in db.papers.find({"_id": {"$in": list(ids)}}, {"title": 1, "title_zh": 1})}
+
+    def pair(i: int) -> dict:
+        p = agg["pairs"][i]
+        return {"a_paper": p["pa"], "b_paper": p["pb"], "a_title": titles.get(p["pa"], p["pa"]),
+                "b_title": titles.get(p["pb"], p["pb"]), "relation": p["relation"],
+                "a_is_source": p["source"] == p["pa"], "insight": p["insight"], "confidence": p["confidence"]}
+
+    return {"a": a, "b": b, "weight": agg["weight"], "relations": agg["relations"],
+            "label": ln.get("label", ""), "summary": ln.get("summary", ""), "stale": bool(ln) and not fresh,
+            "groups": [{"theme": g["theme"], "takeaway": g.get("takeaway", ""), "pairs": [pair(i) for i in g["pairs"]]}
+                       for g in groups],
+            "others": [pair(i) for i in others], "others_total": len(agg["pairs"]) - len(grouped)}
 
 
 @router.get("/area/{aid:path}")
@@ -521,7 +611,7 @@ def fusion_jobs(jobs: JobRunner = Depends(_runner)) -> dict:
 
 @router.post("/topic/{tid:path}/notes")
 def append_topic_note(tid: str, body: NoteAppendRequest) -> dict:
-    from paper_atlas.knowledge import fusion_engine
+    from pipelines.knowledge import fusion_engine
 
     db = get_db()
     doc = db.topics.find_one({"_id": tid})
@@ -700,7 +790,7 @@ def get_concept_page(slug: str) -> dict:
 
 @router.patch("/concepts/{slug}")
 def patch_concept_page(slug: str, body: ConceptPatchRequest) -> dict:
-    from paper_atlas.knowledge import fusion_engine
+    from pipelines.knowledge import fusion_engine
 
     db = get_db()
     doc = db.concept_pages.find_one({"slug": slug})
@@ -740,7 +830,7 @@ def patch_concept_page(slug: str, body: ConceptPatchRequest) -> dict:
 
 @router.post("/concepts/{slug}/notes")
 def append_concept_note(slug: str, body: NoteAppendRequest) -> dict:
-    from paper_atlas.knowledge import fusion_engine
+    from pipelines.knowledge import fusion_engine
 
     db = get_db()
     doc = db.concept_pages.find_one({"slug": slug})
@@ -763,7 +853,7 @@ def append_concept_note(slug: str, body: NoteAppendRequest) -> dict:
 
 @router.get("/lint")
 def knowledge_lint() -> dict:
-    from paper_atlas.knowledge import fusion_engine
+    from pipelines.knowledge import fusion_engine
 
     return fusion_engine.lint_knowledge_base(get_db())
 
@@ -816,7 +906,7 @@ def paper_sections(conf: str, pid: str) -> dict:
 
 @router.patch("/topic/{tid:path}/hypothesis/{idx}")
 def patch_hypothesis(tid: str, idx: int, body: HypothesisPatchRequest) -> dict:
-    from paper_atlas.knowledge import fusion_engine
+    from pipelines.knowledge import fusion_engine
 
     db = get_db()
     doc = db.topics.find_one({"_id": tid})

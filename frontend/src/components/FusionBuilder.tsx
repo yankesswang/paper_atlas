@@ -7,6 +7,7 @@ import {
 import {
   augmentTopic, cancelJob, getFusionCandidates, getJob, getNoteModels, startFusion, topicHref,
 } from '../api/client'
+import { modelDisplayName } from '../modelName'
 import type { FusionCandidate, Job } from '../types'
 import { Spinner } from './ui'
 
@@ -233,10 +234,10 @@ export default function FusionBuilder({ open, onClose, existingTopic }: Props) {
                 <select className="input" value={model} onChange={(e) => setModel(e.target.value)}>
                   {modelsQ.data?.chat?.length ? (
                     modelsQ.data.chat.map((m) => (
-                      <option key={m.id} value={m.id}>{m.label} ({m.runtime})</option>
+                      <option key={m.id} value={m.id}>{modelDisplayName(m.id)}</option>
                     ))
                   ) : (
-                    <option value="lmstudio:qwen3.8-27b">lmstudio:qwen3.8-27b</option>
+                    <option value="lmstudio:qwen3.8-27b">{modelDisplayName('lmstudio:qwen3.8-27b')}</option>
                   )}
                 </select>
               </label>

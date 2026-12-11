@@ -20,6 +20,7 @@ from urllib.request import Request, urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tagging import store  # noqa: E402
 from tagging.llm import parse_json  # noqa: E402
+from tagging.terms import TERM_RULE  # noqa: E402  技術術語保留英文,見 tagging/terms.py
 
 VAULT = Path("/home/trx50/Documents/arthurwang_DB/AI Knowledge/論文筆記")
 CJK = re.compile(r"[一-鿿]")
@@ -32,6 +33,7 @@ SYS = """你是科技編輯。請結合「英文標題」與「論文摘要」�
 - 強制台灣用語（寫程式、Agent、影片、資訊、資料、雜訊、推論），禁止「代理、編程、視頻、信息、數據、語義」
 - 精簡有力、不加引號與句號
 輸入是 JSON 陣列 [{"i":編號,"t":英文標題,"a":摘要節錄}]，只輸出 JSON 物件 {"編號": "好懂中文標題", ...}。"""
+SYS += TERM_RULE
 
 
 def _note_title(note_path: str) -> str | None:

@@ -43,6 +43,15 @@ class NoteModelsIn(BaseModel):
     vision: str | None = None
 
 
+def resolve_note_models(body: NoteModelsIn) -> dict[str, str]:
+    catalog = available_note_models()
+    chat = body.chat if body.chat is not None else catalog["defaults"]["chat"]
+    vision = body.vision if body.vision is not None else catalog["defaults"]["vision"]
+    if chat not in {m["id"] for m in catalog["chat"]} or vision not in {m["id"] for m in catalog["vision"]}:
+        raise HTTPException(409, "所選模型目前無法使用，請更新模型清單。")
+    return {"chat": chat, "vision": vision}
+
+
 @router.get("/api/paper/note")
 def note_status(conf: str, id: str, request: Request) -> dict:
     return {"job": public(request.app.state.jobs.latest_note(conf, id))}
@@ -54,13 +63,9 @@ def start_note(conf: str, id: str, body: NoteModelsIn, request: Request,
     idx = store.by_key.get(f"{conf}:{id}")
     if idx is None or "," in f"{conf}:{id}":
         raise HTTPException(404, "找不到這篇論文。")
-    catalog = available_note_models()
-    chat = body.chat if body.chat is not None else catalog["defaults"]["chat"]
-    vision = body.vision if body.vision is not None else catalog["defaults"]["vision"]
-    if chat not in {m["id"] for m in catalog["chat"]} or vision not in {m["id"] for m in catalog["vision"]}:
-        raise HTTPException(409, "所選模型目前無法使用，請更新模型清單。")
+    models = resolve_note_models(body)
     try:
-        job = request.app.state.jobs.start_note(conf, id, store.meta[idx]["title"], chat, vision)
+        job = request.app.state.jobs.start_note(conf, id, store.meta[idx]["title"], **models)
     except RuntimeError as exc:
         raise HTTPException(409, str(exc)) from exc
     return {"job": public(job)}

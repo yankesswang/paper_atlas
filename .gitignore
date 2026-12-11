@@ -12,7 +12,7 @@ dist/
 .backup/
 *.log
 cache/
-/notes/
+/notes
 /pdf/
 /logs/
 /bib/

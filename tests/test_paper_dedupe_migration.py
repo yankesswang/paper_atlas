@@ -7,7 +7,7 @@ from bson.binary import Binary
 from pymongo import MongoClient
 
 from backend.app import paper_import
-from paper_atlas.paper_dedupe import title_key
+from pipelines.paper_dedupe import title_key
 from rag import db
 from scripts import dedupe_papers
 

@@ -4,18 +4,22 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from fastapi import APIRouter, Depends, HTTPException, Request as FRequest
+from fastapi import APIRouter, Depends, HTTPException, Query, Request as FRequest
 from pydantic import BaseModel, Field
 
+from ..batch_papers import batch_conferences, conference_scope, standalone_conferences, standalone_progress
 from ..config import settings
 from ..deps import get_store, library_owner
-from ..jobs import UA, JobRunner, public, venue_registry
+from ..gcc import active_paper_jobs
+from ..jobs import REPO, UA, JobRunner, note_progress, public, venue_registry
+from ..local_batch import local_controls, set_standalone_paused, standalone_batches
 from ..paper_import import CONF as PAPER_IMPORT_CONF
 from ..store import Store
+from .papers import NoteModelsIn, resolve_note_models
 
 router = APIRouter(prefix="/api", tags=["venues"])
 
@@ -27,7 +31,7 @@ def runner(request: FRequest) -> JobRunner:
 
 
 def _pipeline_modules():
-    from paper_atlas.ingest import fetch_nlp_ai, venue_pipeline
+    from pipelines.ingest import fetch_nlp_ai, venue_pipeline
     return venue_pipeline, fetch_nlp_ai
 
 
@@ -92,7 +96,7 @@ def list_venues(store: Store = Depends(get_store), jobs: JobRunner = Depends(run
     }
     active = jobs.active()
     return {"venues": venues, "presets": presets, "taxonomies": taxonomies,
-            "active": public(active) if active and not active.get("paper") and active.get("kind") != "paper_import" else None,
+            "active": public(active) if active and not active.get("paper") and active.get("kind") not in ("paper_import", "note_batch") else None,
             "data_dir": settings.PIPELINE_DATA_DIR}
 
 
@@ -253,6 +257,115 @@ def delete_venue(key: str, store: Store = Depends(get_store),
 @router.get("/jobs")
 def list_jobs(jobs: JobRunner = Depends(runner), user: str = Depends(library_owner)) -> dict:
     return {"jobs": jobs.recent_jobs(user)}
+
+
+class BatchStart(NoteModelsIn):
+    picks: str
+    size: int = Field(ge=1, le=note_progress.MAX_BATCH_SIZE)
+
+
+TechTag = Annotated[str, Field(min_length=1, max_length=160)]
+
+
+class ConferenceBatchStart(NoteModelsIn):
+    conference: str
+    size: int = Field(ge=1, le=note_progress.MAX_BATCH_SIZE)
+    ai_only: bool = False
+    paper_type: str = Field(default="", max_length=160)
+    topic: str = Field(default="", max_length=160)
+    tech_tags: list[TechTag] = Field(default_factory=list, max_length=64)
+    limit: int | None = Field(default=None, ge=1)
+
+
+@router.get("/jobs/conferences")
+def list_batch_conferences() -> dict:
+    return {"conferences": batch_conferences()}
+
+
+@router.get("/jobs/conferences/{conference}/scope")
+def preview_conference_scope(
+    conference: str, ai_only: bool = False, paper_type: str = Query(default="", max_length=160),
+    topic: str = Query(default="", max_length=160),
+    tech_tags: list[TechTag] = Query(default_factory=list, max_length=64),
+) -> dict:
+    return conference_scope(conference, ai_only, paper_type, topic, tech_tags)
+
+
+@router.post("/jobs/conferences", status_code=202)
+def start_conference_batch(body: ConferenceBatchStart, jobs: JobRunner = Depends(runner)) -> dict:
+    models = resolve_note_models(body)
+    try:
+        return public(jobs.start_conference_batch(
+            body.conference, body.size, body.ai_only, body.limit, models,
+            paper_type=body.paper_type, topic=body.topic, tech_tags=body.tech_tags,
+        ))
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from None
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+class BatchUpdate(BaseModel):
+    size: int | None = Field(default=None, ge=1, le=note_progress.MAX_BATCH_SIZE)
+    paused: bool | None = None
+
+
+@router.get("/jobs/gcc")
+def gcc_jobs() -> dict:
+    try:
+        return {"jobs": active_paper_jobs()}
+    except (OSError, ValueError, KeyError):
+        raise HTTPException(502, "目前無法取得 GCC 推論狀態。") from None
+
+
+@router.get("/jobs/batches")
+def batch_lists(jobs: JobRunner = Depends(runner)) -> dict:
+    existing = standalone_batches(REPO)
+    paths = {batch["list_path"] for batch in existing}
+    lists = jobs.batch_lists()
+    return {
+        "lists": list(lists),
+        "occupied": [name for name, path in lists.items() if path.resolve() in paths],
+        "standalone": [
+            {**{key: value for key, value in batch.items() if key != "list_path"},
+             "progress": standalone_progress(batch["list_path"])}
+            for batch in existing
+        ],
+        "occupied_conferences": sorted(standalone_conferences(existing)),
+        "max_size": note_progress.MAX_BATCH_SIZE,
+    }
+
+
+@router.post("/jobs/batches", status_code=202)
+def start_batch(body: BatchStart, jobs: JobRunner = Depends(runner)) -> dict:
+    models = resolve_note_models(body) if body.chat is not None or body.vision is not None else None
+    try:
+        return public(jobs.start_batch(body.picks, body.size, models))
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from None
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+class StandalonePause(BaseModel):
+    paused: bool
+
+
+@router.patch("/jobs/standalone/{batch_id}")
+def pause_standalone(batch_id: str, body: StandalonePause, request: FRequest) -> dict:
+    if not local_controls(request):
+        raise HTTPException(403, "請從本機 Paper Atlas 頁面操作命令列批次。")
+    if not set_standalone_paused(REPO, batch_id, body.paused):
+        raise HTTPException(409, "找不到執行中的命令列批次，請重新整理。")
+    return {"ok": True}
+
+
+@router.patch("/jobs/{job_id}/batch")
+def update_batch(job_id: str, body: BatchUpdate, jobs: JobRunner = Depends(runner)) -> dict:
+    doc = jobs.update_batch(job_id, size=body.size, paused=body.paused)
+    if doc is None:
+        raise HTTPException(409, "這個批次目前無法調整。")
+    return public(doc)
 
 
 @router.get("/jobs/{job_id}")

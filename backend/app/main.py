@@ -13,22 +13,28 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
-from .db import ensure_indexes
+from .db import ensure_indexes, get_db
 from .llm import build_provider
-from .jobs import JobRunner
+from .jobs import REPO, JobRunner
 from .routers import browse, calendar, graph, knowledge, library, papers, recommend, search, venues
+from .runner_lock import runner_lock
 from .store import Store
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    provider = build_provider(settings)
-    ensure_indexes()
-    app.state.store = Store(provider)  # 載入論文 + embedding(數秒)
-    app.state.jobs = JobRunner(app)    # 會議匯入背景工作
-    app.state.jobs.recover()
-    yield
-    app.state.store = None
+    with runner_lock(get_db(), REPO) as lock_fd:
+        provider = build_provider(settings)
+        ensure_indexes()
+        app.state.store = Store(provider)  # 載入論文 + embedding(數秒)
+        runner = JobRunner(app, lock_fd=lock_fd)
+        app.state.jobs = runner
+        runner.recover()
+        try:
+            yield
+        finally:
+            runner.shutdown()
+            app.state.store = None
 
 
 app = FastAPI(title="Paper Atlas API", version="2.0.0", lifespan=lifespan)

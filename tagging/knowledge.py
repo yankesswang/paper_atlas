@@ -27,9 +27,10 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from paper_atlas.notes import paper_notes_v2 as v2  # noqa: E402
+from pipelines.notes import paper_notes_v2 as v2  # noqa: E402
 from tagging import config, store  # noqa: E402
 from tagging.llm import chat, chat_obj  # noqa: E402
+from tagging.terms import TERM_RULE  # noqa: E402  技術術語保留英文,見 tagging/terms.py
 
 VAULT = v2.NOTE_ROOT
 TOPIC_DIR = "00_主題整合"
@@ -142,6 +143,7 @@ GROUP_SYS = """你是研究主題策展人。給你一批論文(編號、標題�
 - 每一篇論文都必須放進至少 1 個主題(最多 2 個);所有編號都要出現。
 - 主題名稱用繁體中文 6–16 字,具體(如「多代理系統的記憶共享與壓縮」,不要「LLM 研究」)。
 只輸出 JSON:{"topics":[{"name":"...","why":"一句話:這組論文共同在處理什麼","papers":[編號,...]}]}"""
+GROUP_SYS += TERM_RULE
 
 TOPIC_SYS = """你是資深研究員,為一個研究主題寫「跨論文整合筆記」(繁體中文、Obsidian markdown)。
 素材:每篇論文的筆記摘要,以及論文之間已驗證的關係。
@@ -160,6 +162,7 @@ TOPIC_SYS = """你是資深研究員,為一個研究主題寫「跨論文整合�
 ## 建議閱讀順序
 依序列出 [[連結]] 並各附一句理由。
 提到論文時一律使用提供的 [[連結]] 原樣(含 | 後的顯示名)。不要輸出 frontmatter。"""
+TOPIC_SYS += TERM_RULE
 
 
 def escape_table_links(md: str) -> str:

@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from backend.app.store import resolve_note  # noqa: E402
-from paper_atlas.paper_dedupe import group_duplicates, merge_into, title_key  # noqa: E402
+from pipelines.paper_dedupe import group_duplicates, merge_into, title_key  # noqa: E402
 from rag import db  # noqa: E402
 
 NOTE_FIELDS = ("note_path", "note_version", "note_generator", "title_zh", "title_zh_src")

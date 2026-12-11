@@ -1,7 +1,7 @@
 """服務設定，與管線共用 backend/.env 和 MongoDB 設定。"""
 from __future__ import annotations
 
-from paper_atlas.config import MongoSettings
+from pipelines.config import MongoSettings
 
 
 class Settings(MongoSettings):

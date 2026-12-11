@@ -17,8 +17,8 @@ from bson.binary import Binary
 from pymongo import ASCENDING, MongoClient, ReplaceOne, UpdateOne
 from pymongo.errors import OperationFailure
 
-from paper_atlas.config import MongoSettings
-from paper_atlas.paper_dedupe import title_key
+from pipelines.config import MongoSettings
+from pipelines.paper_dedupe import title_key
 
 _settings = MongoSettings()
 MONGO_URI = _settings.PAPER_PIPELINE_MONGO_URI
@@ -75,13 +75,34 @@ def load_meta(with_emb: bool = False):
     return docs
 
 
-def upsert_papers(rows: list[dict], vecs: list, start_seq: int) -> None:
+def validate_embeddings(vecs, count: int, dimension: int | None = None) -> np.ndarray:
+    if len(vecs) != count:
+        raise ValueError(f"Expected {count} embeddings, received {len(vecs)}")
+    if count == 0:
+        return np.empty((0, 0), dtype=np.float32)
+    try:
+        vectors = np.asarray(vecs)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Embeddings must all have the same dimension") from exc
+    if vectors.ndim != 2 or not vectors.shape[1] or vectors.dtype.kind not in "fiu":
+        raise ValueError("Embeddings must be non-empty numeric vectors")
+    if dimension is not None and vectors.shape[1] != dimension:
+        raise ValueError(f"Expected embedding dimension {dimension}, received {vectors.shape[1]}")
+    with np.errstate(over="ignore", invalid="ignore"):
+        vectors = vectors.astype(np.float32, copy=False)
+    if not np.isfinite(vectors).all():
+        raise ValueError("Embeddings contain non-finite values")
+    return vectors
+
+
+def upsert_papers(rows: list[dict], vecs, start_seq: int) -> None:
     """一批論文(含 embedding)寫入,seq 從 start_seq 起連號。冪等(依 _id replace)。"""
+    vectors = validate_embeddings(vecs, len(rows))
     ops = [ReplaceOne({"_id": key_of(r["conf"], r["id"])},
                       {**r, "title_key": title_key(r["conf"], r["title"]),
                        "seq": start_seq + k, "emb": emb_to_bin(v)},
                       upsert=True)
-           for k, (r, v) in enumerate(zip(rows, vecs))]
+           for k, (r, v) in enumerate(zip(rows, vectors, strict=True))]
     if ops:
         get_db().papers.bulk_write(ops, ordered=True)
 
