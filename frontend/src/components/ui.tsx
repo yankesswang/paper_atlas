@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { AutoCrumbs, type CrumbItem } from './Crumbs'
 import { ArrowClockwise, MagnifyingGlass, WarningCircle } from '@phosphor-icons/react'
 
 export function Spinner({ label }: { label?: string }) {
@@ -75,12 +76,17 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
   )
 }
 
-export function PageHead({ title, children }: { title: string; children?: ReactNode }) {
+/** 頁首;預設在標題上方自動顯示完整路徑(分組 › 頁面 › 子頁)。
+ *  crumbs 傳陣列 = 額外子頁層級;傳 false = 頁面自己畫麵包屑 */
+export function PageHead({ title, children, crumbs }: { title: string; children?: ReactNode; crumbs?: CrumbItem[] | false }) {
   return (
+    <>
+    {crumbs !== false && <AutoCrumbs extra={crumbs || undefined} />}
     <header className="page-head">
       <h1>{title}</h1>
       {children && <p>{children}</p>}
     </header>
+    </>
   )
 }
 

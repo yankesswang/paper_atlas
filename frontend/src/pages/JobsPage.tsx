@@ -9,6 +9,7 @@ import { Empty, ErrorState, Spinner, errMsg } from '../components/ui'
 import { noteProgressLabel } from '../jobProgress'
 import { modelDisplayName } from '../modelName'
 import type { BatchConference, BatchSettings, ConferenceScope, GccJob, Job, StandaloneBatch } from '../types'
+import { AutoCrumbs } from '../components/Crumbs'
 
 const STATUS = {
   queued: { label: '排隊中', style: 'tag-acc' },
@@ -416,6 +417,7 @@ export default function JobsPage() {
 
   return (
     <div className="page">
+      <AutoCrumbs />
       <header className="page-head head-row">
         <div>
           <h1>進度中心</h1>

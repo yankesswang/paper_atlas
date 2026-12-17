@@ -10,6 +10,7 @@ import PaperUrlImport from '../components/PaperUrlImport'
 import { Empty, ErrorState, TextSkeleton } from '../components/ui'
 import { PaperLibraryActions, STATUS_CLS, STATUS_TEXT, useLibrary } from '../components/library'
 import type { LibraryItem, ReadStatus } from '../types'
+import { AutoCrumbs } from '../components/Crumbs'
 
 const SORTS = { updated: '最近更新', created: '收藏時間', title: '標題' } as const
 type SortKey = keyof typeof SORTS
@@ -179,6 +180,7 @@ export default function LibraryPage() {
 
   return (
     <div className="page">
+      <AutoCrumbs />
       <header className="page-head">
         <h1>共享收藏</h1>
         <p>這裡的收藏、閱讀進度與筆記由使用者共用。在任何論文卡片或論文頁按書籤圖示即可收藏。</p>

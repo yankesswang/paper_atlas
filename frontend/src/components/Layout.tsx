@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   ChatCircleText, Funnel, MapTrifold, TreeStructure, Lightbulb, ChartBar,
-  Sun, Moon, Desktop, Compass, Buildings, CalendarDots, BookmarksSimple, Sparkle, Graph, Books, List, X, NewspaperClipping, ListChecks, type Icon,
+  Sun, Moon, Desktop, Compass, Buildings, CalendarDots, BookmarksSimple, Sparkle, Graph, Books, List, X, NewspaperClipping, ListChecks, NotePencil, GithubLogo, Intersect, Gear, type Icon,
 } from '@phosphor-icons/react'
 import { useTheme, type ThemePref } from '../theme'
+import { useNewTabLinks } from './newTabLinks'
 
 const NAV: { label: string; items: { to: string; label: string; icon: Icon }[] }[] = [
   { label: '每日動態', items: [
     { to: '/digest', label: 'AI Digest', icon: NewspaperClipping },
+    { to: '/repos', label: 'Repo 解析', icon: GithubLogo },
   ] },
   { label: '論文探索', items: [
     { to: '/', label: '搜尋問答', icon: ChatCircleText },
@@ -18,6 +20,7 @@ const NAV: { label: string; items: { to: string; label: string; icon: Icon }[] }
   ] },
   { label: '研究脈絡', items: [
     { to: '/topics', label: '主題整合', icon: Books },
+    { to: '/fusions', label: '問題融合', icon: Intersect },
     { to: '/knowledge', label: '知識網', icon: Graph },
     { to: '/concepts', label: '概念整合', icon: Lightbulb },
     { to: '/tree', label: '分類樹', icon: TreeStructure },
@@ -29,7 +32,9 @@ const NAV: { label: string; items: { to: string; label: string; icon: Icon }[] }
     { to: '/stats', label: '統計全景', icon: ChartBar },
   ] },
   { label: '工作', items: [
+    { to: '/x-articles', label: 'X 長文工作台', icon: NotePencil },
     { to: '/jobs', label: '進度中心', icon: ListChecks },
+    { to: '/settings', label: '系統設定', icon: Gear },
   ] },
 ]
 
@@ -42,6 +47,7 @@ const THEMES: { v: ThemePref; label: string; icon: Icon }[] = [
 export default function Layout() {
   const { pref, setPref } = useTheme()
   const loc = useLocation()
+  useNewTabLinks()
   const [menuOpen, setMenuOpen] = useState(false)
   const menuToggle = useRef<HTMLButtonElement>(null)
   const mainRef = useRef<HTMLElement>(null)

@@ -9,6 +9,7 @@ import { useTheme } from '../theme'
 
 const VIEWS = [
   { key: 'news', label: '每日新聞', hash: '#news' },
+  { key: 'models', label: '模型庫', hash: '#models' },
   { key: 'library', label: '收藏庫', hash: '#library' },
 ] as const
 

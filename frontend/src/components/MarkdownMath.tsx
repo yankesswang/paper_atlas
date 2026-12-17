@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { marked, Marked } from 'marked'
 import katex from 'katex'
 import ImagePreview from './ImagePreview'
+import { renderMermaid } from './mermaid'
+import { useTheme } from '../theme'
 
 /* 從舊 index.html 的 mdWithMath / texFixup / renderMath 移植。
    marked 會把 $...$ 內的 LaTeX 當 Markdown 破壞 → 先把數學片段換成純字母數字占位符
@@ -33,6 +35,9 @@ function mdWithMath(src: string, safe = false): string {
     return key
   }
   const s = src
+    // CommonMark:結尾 ** 前是標點、後面緊接中文時不算粗體(「**一句話：**這是」會原樣顯示星號)
+    // → 把結尾標點移到 ** 外面
+    .replace(/\*\*([^*\n]+?)([：:，,。；;！!？?、）)」』])\*\*(?=[^\s*])/g, '**$1**$2')
     .replace(/\$\$([\s\S]+?)\$\$/g, (_, m) => stash(m, true))
     .replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => stash(m, true))
     .replace(/\\\(([\s\S]+?)\\\)/g, (_, m) => stash(m, false))
@@ -93,6 +98,7 @@ export default function MarkdownMath({ src, className, safe }: { src: string; cl
   const ref = useRef<HTMLDivElement>(null)
   const [image, setImage] = useState<{ src: string; alt: string } | null>(null)
   const html = useMemo(() => ({ __html: mdWithMath(src, safe) }), [src, safe])
+  const { resolved: theme } = useTheme()
 
   useEffect(() => {
     if (!ref.current) return
@@ -105,6 +111,11 @@ export default function MarkdownMath({ src, className, safe }: { src: string; cl
       img.setAttribute('aria-label', img.alt ? `放大圖片：${img.alt}` : '放大圖片')
     })
   }, [html])
+
+  // 放在獨立 effect:切換主題只重畫圖,不重跑 KaTeX
+  useEffect(() => {
+    if (ref.current) renderMermaid(ref.current, theme)
+  }, [html, theme])
 
   const openImage = (img: HTMLImageElement) => {
     img.focus({ preventScroll: true })

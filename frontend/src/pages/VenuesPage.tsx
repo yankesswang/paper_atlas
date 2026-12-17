@@ -5,6 +5,7 @@ import { deleteVenue, getVenues, resumeVenue } from '../api/client'
 import JobProgress from '../components/JobProgress'
 import { ErrorState, TextSkeleton, fmt } from '../components/ui'
 import type { Venue } from '../types'
+import { AutoCrumbs } from '../components/Crumbs'
 
 const STATUS: Record<Venue['status'], { text: string; cls: string }> = {
   ready: { text: '已上線', cls: 'tag-ok' },
@@ -52,6 +53,7 @@ export default function VenuesPage() {
 
   return (
     <div className="page">
+      <AutoCrumbs />
       <header className="page-head head-row">
         <div>
           <h1>會議管理</h1>

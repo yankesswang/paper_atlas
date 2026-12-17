@@ -5,6 +5,7 @@ import { ArrowSquareOut, CalendarBlank, CalendarX, CaretLeft, CaretRight, MapPin
 import { getCalendar } from '../api/client'
 import { Empty, ErrorState, TextSkeleton } from '../components/ui'
 import type { CalConf, Milestone, MilestoneKind } from '../types'
+import { AutoCrumbs } from '../components/Crumbs'
 
 type EvKind = MilestoneKind | 'conf'
 interface Ev { conf: CalConf; kind: EvKind; at: Date; end?: Date; comment: string }
@@ -433,6 +434,7 @@ export default function CalendarPage() {
 
   return (
     <div className="page">
+      <AutoCrumbs />
       <header className="page-head">
         <h1>會議時程</h1>
         <p>主要 AI 會議的投稿截止與會期。時間已換算為你的時區（{TZ}），倒數每分鐘更新。</p>
