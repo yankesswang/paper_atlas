@@ -1,0 +1,45 @@
+.hpy { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.hpy header { display: flex; align-items: center; gap: 14px; padding: 6px 12px; background: var(--surface-2); font-size: 13px; }
+.hpy header strong { margin-right: auto; }
+.hpy button { background: none; border: 0; cursor: pointer; color: var(--acc); font: inherit; }
+.hpy-editor { position: relative; max-height: 106px; overflow: auto; overscroll-behavior: contain; background: #142233; color: #e4edf9; padding: 5px 0; }
+.hpy-editor.hpy-wide { max-height: 370px; }
+.hpy-editor > div { display: grid; grid-template-columns: 40px minmax(0,1fr); padding: 2px 8px 2px 0; font: 13px/21px var(--mono); }
+.hpy-editor span { text-align: right; padding-right: 10px; color: #9cb2ce; user-select: none; }
+.hpy-editor code { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; color: inherit; background: transparent; padding: 0; }
+.hpy-comment { color: #a1cebb; }
+.hpy-editor [data-current=true] { background: #344e6d; color: #fff; box-shadow: inset 3px 0 #f7c65d; }
+.hpy-editor [data-current=true] span { color: #ffdb8d; }
+.hpy-vars button { display: grid; grid-template-columns: 17% 1fr 14px 1fr; gap: 8px; width: 100%; text-align: left; padding: 7px 12px; font: 13px/1.5 var(--mono); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.hpy-vars button:hover { background: var(--hover); }
+.hpy-vars span { color: var(--txt-2); }
+.hpy-vars span:last-child { color: var(--ok); }
+.hpy details { font-size: 13px; padding: 6px 12px; border: none; }
+.hpy > small { display: block; padding: 0 12px 6px; }
+.hpy-keys { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.hpy-keys button { background: var(--surface-2); padding: 3px 6px; border-radius: 4px; }
+.hpy-keys button[aria-pressed=true] { color: var(--on-acc); background: var(--acc); }
+.hpy .hm-payload pre { max-height: 290px; overflow: auto; }
+@container (max-width: 530px) {
+  .hpy header { font-size: 12px; gap: 7px; }
+  .hpy-editor > div { font-size: 12px; grid-template-columns: 32px minmax(0,1fr); }
+  .hpy-editor { max-height: 142px; }
+  .hpy-vars button { grid-template-columns: 1fr 12px 1fr; font-size: 12px; }
+  .hpy-vars b { grid-column: 1/-1; }
+}
+.hm-replay { scroll-margin-top: 60px; }
+.hm-task { display: flex; align-items: center; gap: 10px; justify-content: space-between; overflow-wrap: anywhere; }
+.hm-task button { flex-shrink: 0; }
+.hpy-edit { padding: 0 12px 12px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.hpy-edit .cm-editor { margin-top: 10px; border-radius: 8px; overflow: hidden; }
+.hpy-edit .cm-scroller { font: 13px/1.65 var(--mono); overscroll-behavior: contain; }
+.hpy-edit .hm-controls { padding-inline: 0; }
+.hpy-edit pre, .hm-output pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; max-height: 220px; overflow: auto; background: var(--surface-2); }
+.hpy-edit pre { color: var(--danger); }
+.hm-output { padding-inline: 12px !important; font-size: 13px; color: var(--ok); }
+.hm-replay .hm-payload pre { max-height: 240px; overflow: auto; }
+.hm-replay .hm-flow { overflow-wrap: anywhere; }
+@container (max-width: 410px) {
+  .hpy header { flex-wrap: wrap; }
+  .hpy-edit .cm-scroller { font-size: 12px; }
+}
