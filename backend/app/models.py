@@ -6,9 +6,14 @@ list[dict],不強制窄化;僅對請求做嚴格 schema。
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
 
 
 # ── 檢索/問答(POST body,對映舊 do_POST 解析)──
@@ -16,12 +21,29 @@ class SearchReq(BaseModel):
     query: str = Field(..., min_length=1)
     confs: list[str] | None = None
     types: list[str] | None = None
+    categories: list[str] | None = None
+    note_only: bool = False
     llm_only: bool = False
     topk: int = 10
+    model: str | None = None
+    history: list[ChatTurn] | None = None
 
 
-# AskReq 與 SearchReq 同形
-AskReq = SearchReq
+class ChatSave(BaseModel):
+    chat: str = Field(pattern=r"^[a-zA-Z0-9_-]{8,100}$")
+    position: int = Field(ge=0)
+    turn_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,100}$")
+    replace: str | None = None
+
+
+class NoteRef(BaseModel):
+    conf: str = Field(min_length=1)
+    id: str = Field(min_length=1)
+
+
+class AskReq(SearchReq):
+    note: NoteRef | None = None
+    conversation: ChatSave | None = None
 
 
 # ── 回應(寬鬆:保留 Store 原始欄位)──
@@ -39,3 +61,8 @@ class AskResp(BaseModel):
     tree_paths: list[str] | None = None
     concept_names: list[str] | None = None
     mode: str | None = None
+    model: str | None = None
+    edges_used: int | None = None
+    topics_used: list[str] | None = None
+    embed_warning: str | None = None
+    figures: list[dict[str, Any]] | None = None

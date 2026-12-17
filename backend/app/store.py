@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from . import db
-from .llm import LLMProvider
+from .llm import LLMProvider, stream_answer
 
 # notes 目錄:預設 repo 根 / notes(backend/app/store.py → 上三層是 repo 根),可用 PAPER_NOTES_DIR 覆寫
 NOTES_DIR = Path(os.environ.get("PAPER_NOTES_DIR", str(Path(__file__).resolve().parents[2] / "notes")))
@@ -65,22 +65,33 @@ MEM_BENCHMARK_NOTES = (
     "Neuromem-A-Granular-Decomposition",
 )
 
-ROUTER_SYS = """You are a query router for a papers database (ICML/NeurIPS/ICLR/CVPR, fields: conference, type[oral/spotlight/highlight/poster/findings/workshop], topic, llm_related, title, abstract).
+ROUTER_SYS_TMPL = """You are a query router for a papers database (fields: conference, type[oral/spotlight/highlight/poster/findings/main/workshop], category, topic, llm_related, title, abstract).
 Output ONLY a JSON object:
-{"route": "lookup|aggregate|count",
+{{"route": "lookup|aggregate|count",
  "query_en": "<concise English semantic search query>",
  "keywords": ["<2-5 English literal keywords/method names for exact matching>"],
- "confs": [], "types": [], "llm_only": false}
-route rules: count = asks how many / 幾篇; aggregate = asks for a complete list/overview/survey of papers on a theme (有哪些/全部/總覽/列出); lookup = everything else (specific method, comparison, explanation).
-confs values: icml2026/neurips2025/iclr2026/cvpr2026/akbc — fill ONLY if the user names conferences (akbc = Automated Knowledge Base Construction). types ONLY if user names oral/spotlight/poster etc. llm_only ONLY if user says LLM-related papers only."""
+ "confs": [], "types": [], "llm_only": false}}
+route rules: count = asks how many / 幾篇; aggregate = asks for a complete list/overview/survey of papers on a theme (有哪些/全部/總覽/列出/盤點); lookup = everything else (specific method, comparison, explanation, debate, trend, follow-up).
+confs values: {confs_list} — fill ONLY if the user explicitly names conferences. types ONLY if user names oral/spotlight/poster etc. llm_only ONLY if user says LLM-related papers only."""
 
-ASK_SYS = """你是論文助理。根據提供的檢索結果回答使用者問題(繁體中文)。
-規則:引用論文時用 [編號] 標註;優先給具體(方法名/會議/數字);
-檢索結果不足以回答就明說,不要編造;結尾列出最相關的 2-3 篇及一句推薦理由。"""
+ROUTER_SYS = ROUTER_SYS_TMPL.format(confs_list="icml2026/neurips2026/neurips2025/iclr2026/emnlp2026/cvpr2026/akbc")
 
-AGG_SYS = """你是論文助理。下面是資料庫「完整的」匹配清單(確定性關鍵詞掃描,非抽樣)。
-用繁體中文回答:先給總數與分佈(依會議/形式),再依方法思路分組簡述(引用 [編號]),
-清單很長時挑代表作講,但總數與分佈必須用給定的統計數字,不得自行估計。"""
+ASK_SYS = """你是頂會論文研究助理。根據提供的「檢索論文」、「跨論文關係洞見」與「主題整合摘要」，用台灣繁體中文回答使用者問題。
+規則：
+1. **精簡直接、切中重點**：一般問題控制在約 400–800 字，條理清楚即可，不要寫成冗長報告；
+2. 引用論文時用 [編號] 標註（僅限清單中出現的編號）；
+3. 優先給具體資訊（方法名、會議、核心機制、關鍵數字或侷限）；
+4. 若有「跨論文關係洞見」（特別是結論相左、延伸自、不同解法），優先拿來對比；
+5. 若為多輪追問，自然銜接前文並只回答追問重點，不要重複前文或扯無關論文；
+6. 檢索結果不足就明說，不要編造；
+7. **除非使用者主動要求推薦閱讀清單，否則不要在結尾加上「最值得先讀的 2–3 篇及推薦理由」。**"""
+
+AGG_SYS = """你是頂會論文研究助理。下面是資料庫匹配結果的統計與代表清單（前 50 篇，與右側來源欄編號完全一致）。
+用繁體中文回答：
+1. 先給總數與分佈（依會議／形式），必須使用給定的統計數字，不得自行估計；
+2. 再依方法思路或技術路線分組簡述（引用 [編號]，僅限 [1]–[50]）；
+3. 若下方附有「跨論文關係洞見」或「主題整合摘要」，請融入說明主要共識、分歧或演進方向；
+4. 清單很長時挑代表作說明即可。"""
 
 
 def category_of(m: dict) -> str:
@@ -108,6 +119,16 @@ _STOP = frozenset(
 )
 
 
+_SHORT_TERMS = frozenset(
+    "rl qa kv cv 3d 2d 4d mt ir ml ai dl se kg kd fp lm fm pt io os db ui ux vr ar xr ct mr".split()
+)
+
+
+def _keep_kw(k: str) -> bool:
+    kl = k.lower().strip()
+    return len(kl) >= 3 or kl in _SHORT_TERMS
+
+
 def _lex_tokens(text: str) -> list[str]:
     """從使用者原始 query 抽字面 token 供 lexical 比對。
     保留連字號/斜線的方法名縮寫(BAR-RAG、T-RAG、A/B),過濾停用詞。"""
@@ -116,6 +137,28 @@ def _lex_tokens(text: str) -> list[str]:
     toks = re.findall(r"[A-Za-z0-9][A-Za-z0-9/\-]*[A-Za-z0-9]|[A-Za-z0-9]", text)
     return [t for t in toks if t.lower() not in _STOP]
 
+
+
+_FIG_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+
+
+def _unused_figs(note: Path, md: str, conf: str, pid: str) -> list[str]:
+    """這篇論文抽出來、存在筆記旁 figs/ 裡,但筆記正文沒有 ![[…]] 引用的圖檔。
+    v1 筆記常把「六、關鍵圖表解讀」寫成「Fig 1 → 2.1」索引行而沒真的嵌圖,圖檔都在卻看不到;
+    前端會把這些圖補顯示在六、(總覽圖卡放 TL;DR 下)。檔名前綴:arXiv 圖 arxiv_<id>_*、PDF 抽圖 <conf>_<pid>_*。"""
+    d = note.parent / "figs"
+    if not d.is_dir():
+        return []
+    prefixes = {f"{conf}_{pid}_"}
+    m = re.search(r"^url:\s*\S*?(\d{4}\.\d{4,5})", md, re.M)
+    if m:
+        prefixes.add("arxiv_" + m.group(1).replace(".", "_") + "_")
+    embedded = set(re.findall(r"!\[\[([^\]|]+)", md))
+    names = [f.name for f in d.iterdir()
+             if f.suffix.lower() in _FIG_EXT and any(f.name.startswith(x) for x in prefixes) and f.name not in embedded]
+    # 依圖號自然排序(fig2 在 fig10 前),總覽圖卡排最前
+    key = lambda n: (0 if "_overview" in n else 1, [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", n)])  # noqa: E731
+    return sorted(names, key=key)
 
 class Store:
     def __init__(self, llm: LLMProvider):
@@ -141,6 +184,7 @@ class Store:
                         + m.get("applicable", "")).lower()
                        for m in self.meta]
         self._tag_benchmarks()        # 評測基準 facet:掃 note 全文附掛 m["benchmarks"]
+        self.emb_profile = "nomic-v1.5"
         self.xy = self._projection()  # 研究地圖:PCA 2D(快取)
         self.by_key = {f"{m['conf']}:{m['id']}": i for i, m in enumerate(self.meta)}
         self.tax, self.tax_nodes = self._load_taxonomy()
@@ -149,8 +193,8 @@ class Store:
               f"taxonomy nodes={len(self.tax_nodes)}, concepts={len(self.concepts)}")
 
     # ── LLM 接縫:委派給注入的 provider(取代原 _post/chat/_emb_query) ──
-    def chat(self, system: str, user: str, max_tokens: int = 2500) -> str:
-        return self.llm.chat(system, user, max_tokens)
+    def chat(self, system: str, user: str, max_tokens: int = 2500, *, model: str | None = None) -> str:
+        return self.llm.chat(system, user, max_tokens, model=model)
 
     def _emb_query(self, q: str) -> np.ndarray:
         return self.llm.embed(q)
@@ -211,28 +255,66 @@ class Store:
         idxs = collect(node)[:limit]
         return [{**{k: self.meta[i].get(k, "") for k in
                     ("conf", "id", "title", "title_zh", "venue", "type", "topic", "insight",
-                     "note_path", "url", "pdf_url", "abstract", "path")},
+                     "note_path", "url", "pdf_url", "code_url", "abstract", "path")},
                  "score": ""} for i in idxs]
 
-    def _projection(self) -> np.ndarray:
+    def _projection(self, blob_key: str = "xy") -> np.ndarray:
         if not self.meta:
             return np.empty((0, 2), dtype=np.float32)
-        xy = db.load_array("xy")
+        xy = db.load_array(blob_key)
         if xy is not None and len(xy) == len(self.emb):
             return xy
         c = self.emb - self.emb.mean(0)
-        # 768x768 共變異 SVD → top-2 主成分(23k 點瞬間完成)
+        # 共變異 SVD → top-2 主成分
         _, _, vt = np.linalg.svd(c.T @ c)
         xy = (c @ vt[:2].T).astype(np.float32)
         xy = (xy - xy.min(0)) / (xy.max(0) - xy.min(0) + 1e-9) * 100
-        db.save_array("xy", xy)
+        db.save_array(blob_key, xy)
         return xy
 
+    def switch_embedding(self, profile_id: str, api: str, model: str, send_task: bool = False) -> None:
+        """熱切換記憶體內的論文向量矩陣、研究地圖投影與 query embedding 端點。"""
+        if profile_id == "nomic-v1.5":
+            _, raw_emb = db.load_meta(with_emb=True)
+            if len(raw_emb) != len(self.meta):
+                raise ValueError(f"nomic 索引筆數 ({len(raw_emb)}) 與論文數 ({len(self.meta)}) 不符")
+            emb = raw_emb / np.maximum(np.linalg.norm(raw_emb, axis=1, keepdims=True), 1e-9)
+            blob_key = "xy"
+        else:
+            col = db.get_db().paper_embeddings
+            docs = {d["paper_id"]: np.frombuffer(bytes(d["vec"]), dtype=np.float32)
+                    for d in col.find({"profile": profile_id}, {"paper_id": 1, "vec": 1})}
+            if not docs:
+                raise ValueError(f"尚未建立 {profile_id} 的向量索引")
+            sample_dim = next(iter(docs.values())).shape[0]
+            missing = 0
+            rows = []
+            for m in self.meta:
+                pid = f"{m['conf']}:{m['id']}"
+                v = docs.get(pid)
+                if v is None or v.shape[0] != sample_dim:
+                    rows.append(np.zeros(sample_dim, dtype=np.float32))
+                    missing += 1
+                else:
+                    rows.append(v)
+            if missing == len(self.meta):
+                raise ValueError(f"{profile_id} 索引沒有對應到任何論文")
+            if missing > 0:
+                raise ValueError(f"{profile_id} 索引尚未完成（尚缺 {missing} / {len(self.meta)} 篇）")
+            raw_emb = np.asarray(rows, dtype=np.float32)
+            emb = raw_emb / np.maximum(np.linalg.norm(raw_emb, axis=1, keepdims=True), 1e-9)
+            blob_key = f"xy:{profile_id}"
+        self.emb = emb
+        self.emb_profile = profile_id
+        self.xy = self._projection(blob_key=blob_key)
+        self.llm.set_embedding(api, model, send_task=send_task)
+
     def map_points(self) -> list:
-        """研究地圖點位(壓縮欄位省流量):[x,y,conf,type,topic,title,id,has_note]"""
+        """研究地圖點位(壓縮欄位省流量):[x,y,conf,type,category,title,id,has_note,title_zh,subcategory]"""
         return [[round(float(self.xy[i][0]), 2), round(float(self.xy[i][1]), 2),
                  m["conf"], m["type"], category_of(m),
-                 m["title"], m["id"], 1 if m["note_path"] else 0]
+                 m["title"], m["id"], 1 if m["note_path"] else 0,
+                 m.get("title_zh") or "", m.get("subcategory") or ""]
                 for i, m in enumerate(self.meta)]
 
     # ── 篩選:browse 與 facets 共用同一套比對,facet 計數才會跟結果對得上 ──
@@ -345,7 +427,7 @@ class Store:
         return {"total": total, "offset": offset, "limit": limit,
                 "results": [{**{k: m.get(k, "") for k in
                               ("conf", "id", "title", "title_zh", "venue", "type", "topic",
-                               "insight", "note_path", "url", "pdf_url", "path",
+                               "insight", "note_path", "url", "pdf_url", "code_url", "path",
                                "llm_related")},
                              "category": category_of(m),
                              "subcategory": m.get("subcategory") or "",
@@ -397,38 +479,91 @@ class Store:
             try:
                 if p is not None:
                     m["note_md"] = p.read_text()[:80000]
+                    m["note_figs"] = _unused_figs(p, m["note_md"], conf, pid)
             except Exception:  # noqa: BLE001
                 pass
         return m
 
-    def route(self, q: str) -> dict:
-        """一次 LLM call:路由 + 轉英文檢索詞 + 抽字面關鍵詞 + 抽過濾條件。"""
+    def route(self, q: str, *, history: list[dict] | None = None) -> dict:
+        """零延遲規則路由（支援雙語 embedding + 全部會議代碼），僅在純中文計數題時用 realtime 小請求抽英文關鍵詞。"""
         import json
-        default = {"route": "lookup", "query_en": q, "keywords": [],
-                   "confs": [], "types": [], "llm_only": False}
-        try:
-            reply = self.chat(ROUTER_SYS, q, 700)
-            m = re.search(r"\{.*\}", reply, re.S)
-            r = json.loads(m.group(0)) if m else {}
-            return {**default, **{k: v for k, v in r.items() if v not in (None, "")}}
-        except Exception:  # noqa: BLE001
-            return default
+        confs_avail = sorted({m.get("conf", "") for m in self.meta if m.get("conf")})
+        ql = q.lower()
+        found_confs: list[str] = []
+        for c in confs_avail:
+            # 同時比對 emnlp2026 與 emnlp 2026
+            m_yr = re.match(r"^([a-z]+)(20\d{2})$", c)
+            pat = rf"\b{m_yr.group(1)}\s*{m_yr.group(2)}\b" if m_yr else rf"\b{re.escape(c)}\b"
+            if re.search(pat, ql):
+                found_confs.append(c)
+        # 若只寫會議名沒寫年份（如「EMNLP」），自動對應最新一屆
+        if not found_confs:
+            for prefix in ("emnlp", "neurips", "icml", "iclr", "cvpr"):
+                if re.search(rf"\b{prefix}\b", ql):
+                    cands = sorted(c for c in confs_avail if c.startswith(prefix))
+                    if cands:
+                        found_confs.append(cands[-1])
 
-    def _pass_filters(self, m: dict, confs, types, llm_only) -> bool:
-        if confs and m["conf"] not in confs:
+        found_types = [t for t in ("oral", "spotlight", "highlight", "poster", "findings", "workshop")
+                       if re.search(rf"\b{t}\b", ql)]
+        llm_only = bool(re.search(r"只看\s*llm|僅\s*llm|llm\s*only|llm-related only", ql))
+
+        if re.search(r"幾篇|多少篇|how many|count of", ql):
+            r_kind = "count"
+        elif re.search(r"有哪些|全部|總覽|列出|盤點|list all|overview|survey|彙整", ql) and not re.search(r"分歧|爭議|對比|比較|路線之爭|差別|差異", ql):
+            r_kind = "aggregate"
+        else:
+            r_kind = "lookup"
+
+        kws = [k for k in _lex_tokens(q) if _keep_kw(k) and not re.fullmatch(r"20\d{2}", k)
+               and k.lower() not in {"emnlp", "neurips", "icml", "iclr", "cvpr", "akbc"}]
+        kws = list(dict.fromkeys(kws))
+
+        # 若是純中文追問（例如「第 2 篇呢」），拼接上一輪使用者問題幫助檢索
+        query_en = q
+        if history and len(q.strip()) <= 24:
+            prev_users = [h.get("content", "") for h in history if h.get("role") == "user"][-1:]
+            if prev_users:
+                query_en = f"{prev_users[0]} {q}"
+
+        out = {"route": r_kind, "query_en": query_en, "keywords": kws,
+               "confs": found_confs, "types": found_types, "llm_only": llm_only}
+
+        # 僅在 count 題沒有任何英文關鍵詞時，才呼叫一次高優先級短 LLM 抽英文詞供 scan()
+        if r_kind == "count" and not kws:
+            try:
+                reply = self.llm.chat(
+                    "Extract 1-3 concise English literal keywords/phrases from the user's paper-counting question. Output JSON only: {\"keywords\": [\"...\"]}",
+                    q, 120, sla_class="realtime", priority=10, timeout_seconds=12,
+                )
+                m = re.search(r"\{.*\}", reply, re.S)
+                parsed = json.loads(m.group(0)) if m else {}
+                extra_kw = [k for k in (parsed.get("keywords") or []) if isinstance(k, str) and _keep_kw(k)]
+                if extra_kw:
+                    out["keywords"] = extra_kw[:5]
+            except Exception:  # noqa: BLE001
+                pass
+        return out
+
+    def _pass_filters(self, m: dict, confs, types, llm_only, categories=None, note_only: bool = False) -> bool:
+        if confs and m["conf"] not in confs and m.get("venue") not in confs:
             return False
         if types and m["type"] not in types:
+            return False
+        if categories and category_of(m) not in categories:
+            return False
+        if note_only and not m.get("note_path"):
             return False
         if llm_only and m.get("llm_related") != "yes":
             return False
         return True
 
     def hybrid(self, query_en: str, keywords: list[str], confs=None, types=None,
-               llm_only=False, topk: int = 10, raw_query: str = "") -> list[dict]:
+               llm_only=False, topk: int = 10, raw_query: str = "",
+               categories=None, note_only: bool = False) -> list[dict]:
         """RRF 融合 vector rank 與 lexical rank(標題命中 ×3);title 去重。
-        lexical keywords = LLM 抽的 keywords ∪ 使用者原始 query 的字面 token
-        (含 BAR-RAG 這類連字號方法名縮寫),故即使 router/LLM 失效仍能字面命中。"""
-        kws = [k.lower() for k in list(keywords) + _lex_tokens(raw_query) if len(k) >= 3]
+        支援 2 字元常見術語(RL/KV/QA/CV/3D 等),embedding 離線時降級為純 lexical。"""
+        kws = [k.lower() for k in list(keywords) + _lex_tokens(raw_query) if _keep_kw(k)]
         kws = list(dict.fromkeys(kws))  # 去重、保序
         try:
             vscore = self.emb @ self._emb_query(query_en)
@@ -437,23 +572,23 @@ class Store:
         except Exception:  # noqa: BLE001 — embedding 後端掛掉時降級為純 lexical
             vscore = np.zeros(len(self.meta))
             vrank = {}
-            vec_ok = bool(kws)  # 無向量又無關鍵詞 → 無從檢索
+            vec_ok = False
         lex = np.zeros(len(self.meta))
         if kws:
             for i in range(len(self.meta)):
                 lex[i] = sum(3.0 if k in self.lc_title[i] else
                              (1.0 if k in self.lc_all[i] else 0.0) for k in kws)
         lrank = {int(i): r for r, i in enumerate(np.argsort(-lex))}
-        # RRF 融合;lexical 加 1.5× 權重,讓精確方法名命中壓過模糊的向量近鄰。
-        # 向量後端掛掉時(vec_ok=False)只計 lexical。
         fused = [((1.0 / (60 + vrank[i]) if vec_ok and i in vrank else 0.0)
                   + (1.5 / (60 + lrank[i]) if kws and lex[i] > 0 else 0.0), i)
                  for i in range(len(self.meta))]
         fused.sort(reverse=True)
         out, seen = [], set()
-        for _, i in fused:
+        for score_f, i in fused:
+            if not vec_ok and score_f <= 0:
+                break
             m = self.meta[i]
-            if not self._pass_filters(m, confs, types, llm_only):
+            if not self._pass_filters(m, confs, types, llm_only, categories=categories, note_only=note_only):
                 continue
             nt = norm_title(m["title"])
             if nt in seen:
@@ -466,14 +601,12 @@ class Store:
         return out
 
     def scan(self, keywords: list[str], confs=None, types=None,
-             llm_only=False, mode: str = "any") -> list[dict]:
-        """確定性全庫掃描(title+abstract 關鍵詞比對,title 去重)。
-        mode="all":每個關鍵詞都要命中(計數題用,防「LLM agent」被拆開高估);
-        mode="any":任一命中(主題總覽用,重 recall)。"""
-        kws = [k.lower() for k in keywords if len(k) >= 3]
+             llm_only=False, mode: str = "any", categories=None, note_only: bool = False) -> list[dict]:
+        """確定性全庫掃描(title+abstract 關鍵詞比對,title 去重)。"""
+        kws = [k.lower() for k in keywords if _keep_kw(k)]
         out, seen = [], set()
         for i, m in enumerate(self.meta):
-            if not self._pass_filters(m, confs, types, llm_only):
+            if not self._pass_filters(m, confs, types, llm_only, categories=categories, note_only=note_only):
                 continue
             hits = sum(1 for k in kws if k in self.lc_all[i])
             if mode == "all" and kws:
@@ -545,7 +678,7 @@ class Store:
                         paths.append(" / ".join(path + [child["name"]]))
         return papers[:cap], paths
 
-    def concept_answer(self, query: str) -> dict | None:
+    def concept_answer(self, query: str, *, model: str | None = None) -> dict | None:
         """概念型問題(路線之爭/演進/共識):向量找最相關概念,答其合成層。"""
         if not self.concepts:
             return None
@@ -574,129 +707,321 @@ class Store:
             "你是研究綜述員。根據下面已整合的概念層(共識/分歧/演進),回答使用者的"
             "『路線/趨勢/對比』型問題(繁體中文),重點呈現不同技術路線的對立與共通,"
             "引用概念名。不要只列論文。",
-            f"問題:{query}\n\n" + "\n\n".join(blocks))
+            f"問題:{query}\n\n" + "\n\n".join(blocks), model=model)
         return {"answer": ans, "concept_names": used, "mode": "concept"}
 
-    def ask(self, query: str, confs=None, types=None, llm_only=False,
-            topk: int = 10) -> dict:
-        ca = self.concept_answer(query)
-        if ca:
-            return {**ca, "sources": [], "route": "concept"}
-        r = self.route(query)
-        confs = confs or r["confs"] or None
-        types = types or r["types"] or None
-        llm_only = llm_only or bool(r["llm_only"])
-        kws = r.get("keywords") or []
+    @staticmethod
+    def _note_excerpt(note_path: str, max_chars: int = 900) -> str:
+        """讀取深度筆記前段正文（跳過 YAML frontmatter），供 RAG 補充細節。"""
+        if not note_path:
+            return ""
+        p = resolve_note(note_path)
+        if not p or not p.is_file():
+            return ""
+        try:
+            txt = p.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            return ""
+        if txt.startswith("---"):
+            end = txt.find("\n---", 3)
+            if end != -1:
+                txt = txt[end + 4:]
+        txt = re.sub(r"\n{3,}", "\n\n", txt).strip()
+        return txt[:max_chars]
 
-        if r["route"] in ("count", "aggregate") and kws:
-            tree_paths: list[str] = []
-            hits = []
+    @staticmethod
+    def _gather_figures(sources: list[dict], max_figs: int = 6, per_paper: int = 2) -> list[dict]:
+        """從命中論文的筆記中挑出重要圖片（優先總覽圖卡 *_overview 與正文主圖 fig01/fig02，排除附錄圖）。"""
+        from urllib.parse import quote
+        out: list[dict] = []
+        seen_names: set[str] = set()
+        for idx, h in enumerate(sources[:8]):
+            if len(out) >= max_figs:
+                break
+            np_ = h.get("note_path") or ""
+            if not np_:
+                continue
+            note_file = resolve_note(np_)
+            if not note_file or not note_file.is_file():
+                continue
+            figdir = note_file.parent / "figs"
+            if not figdir.is_dir():
+                continue
+            try:
+                md = note_file.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            embedded = re.findall(r"!\[\[([^\]|]+)", md)
+            cands: list[tuple[str, str]] = []  # (fname, caption)
+            for raw_name in embedded:
+                fname = Path(raw_name.strip()).name
+                if not fname.lower().endswith(_FIG_EXT) or fname in seen_names:
+                    continue
+                if re.search(r"fig[_ -]?s\d", fname, re.I):
+                    continue
+                if not (figdir / fname).is_file():
+                    continue
+                # 嘗試抓緊接在圖後的斜體圖說
+                cap = ""
+                m_cap = re.search(re.escape(raw_name.strip()) + r"[^\n]*\]\]\s*\n\s*\*([^*\n]{4,120})\*", md)
+                if m_cap:
+                    cap = m_cap.group(1).strip()
+                cands.append((fname, cap))
+            # 若筆記沒嵌圖，補掃 _unused_figs
+            if not cands:
+                for fname in _unused_figs(note_file, md, h.get("conf", ""), str(h.get("id", ""))):
+                    if fname not in seen_names and not re.search(r"fig[_ -]?s\d", fname, re.I):
+                        cands.append((fname, ""))
+            # 排序：_overview 最前，其次自然序
+            cands.sort(key=lambda x: (0 if "_overview" in x[0].lower() else 1, x[0].lower()))
+            short_t = re.split(r"[:：]", h.get("title_zh") or h.get("title") or "")[0].strip()[:42]
+            picked = 0
+            for fname, cap in cands:
+                if picked >= per_paper or len(out) >= max_figs:
+                    break
+                seen_names.add(fname)
+                kind_lbl = "總覽圖卡" if "_overview" in fname.lower() else "關鍵圖表"
+                out.append({
+                    "name": fname,
+                    "url": f"/figs/{quote(fname)}",
+                    "paper_index": idx + 1,
+                    "paper_title": short_t,
+                    "conf": h.get("conf", ""),
+                    "pid": str(h.get("id", "")),
+                    "caption": cap or f"{short_t}（{kind_lbl}）",
+                })
+                picked += 1
+        return out
+
+    def _gather_edges_and_topics(self, sources: list[dict], max_edges: int = 8, max_topics: int = 3) -> tuple[list[str], list[str]]:
+        """從 MongoDB 撈出與檢索結果相關的高價值跨論文關係洞見（paper_edges）與主題整合摘要（topics）。"""
+        if not sources:
+            return [], []
+        idx_of = {f"{h['conf']}:{h['id']}": i + 1 for i, h in enumerate(sources)}
+        pids = list(idx_of.keys())
+        database = db.get_db()
+
+        rel_rank = {"contradicts": 0, "builds_on": 1, "same_problem_diff_method": 2, "applies": 3, "complementary": 4}
+        rel_zh = {"contradicts": "結論相左", "builds_on": "延伸自", "same_problem_diff_method": "不同解法",
+                  "applies": "應用了", "complementary": "互補"}
+        raw_edges = list(database.paper_edges.find(
+            {"status": "accepted", "$or": [{"source_paper_id": {"$in": pids}}, {"target_paper_id": {"$in": pids}}]},
+            {"source_paper_id": 1, "target_paper_id": 1, "relation": 1, "insight": 1, "confidence": 1},
+        ).limit(200))
+        # 優先保留兩端都在來源內的邊，其次按關係重要度
+        raw_edges.sort(key=lambda e: (
+            0 if (e["source_paper_id"] in idx_of and e["target_paper_id"] in idx_of) else 1,
+            rel_rank.get(e.get("relation", ""), 9),
+            -(e.get("confidence") or 0.0),
+        ))
+        other_ids = {x for e in raw_edges[:max_edges * 2]
+                     for x in (e["source_paper_id"], e["target_paper_id"]) if x not in idx_of}
+        other_meta = {p["_id"]: p.get("title_zh") or p.get("title") or p["_id"]
+                      for p in database.papers.find({"_id": {"$in": list(other_ids)}}, {"title": 1, "title_zh": 1})} if other_ids else {}
+
+        def _ref(pid: str) -> str:
+            if pid in idx_of:
+                return f"[{idx_of[pid]}]"
+            return f"《{other_meta.get(pid, pid)}》"
+
+        edge_lines: list[str] = []
+        seen_e: set[tuple[str, str, str]] = set()
+        for e in raw_edges:
+            if len(edge_lines) >= max_edges:
+                break
+            r = e.get("relation", "")
+            # 非爭議/延伸/不同解法的純互補邊僅在兩端都在來源內時納入
+            if r == "complementary" and not (e["source_paper_id"] in idx_of and e["target_paper_id"] in idx_of):
+                continue
+            key = (e["source_paper_id"], e["target_paper_id"], r)
+            if key in seen_e:
+                continue
+            seen_e.add(key)
+            ins = (e.get("insight") or "").strip().replace("\n", " ")
+            if ins:
+                edge_lines.append(f"- ({rel_zh.get(r, r)}) {_ref(e['source_paper_id'])} ↔ {_ref(e['target_paper_id'])}：{ins[:280]}")
+
+        topic_docs = list(database.topics.find(
+            {"scope": "all", "papers": {"$in": pids}},
+            {"name": 1, "summary": 1, "papers": 1},
+        ))
+        pid_set = set(pids)
+        topic_docs.sort(key=lambda t: -len(pid_set.intersection(t.get("papers") or [])))
+        topic_lines: list[str] = []
+        topic_names: list[str] = []
+        for t in topic_docs[:max_topics]:
+            if len(pid_set.intersection(t.get("papers") or [])) < 1:
+                continue
+            sm = (t.get("summary") or "").strip().replace("\n", " ")
+            if sm:
+                topic_names.append(t["name"])
+                topic_lines.append(f"- 【{t['name']}】{sm[:260]}")
+        return edge_lines, topic_lines
+
+    def prepare_ask(
+        self,
+        query: str,
+        confs=None,
+        types=None,
+        categories=None,
+        note_only: bool = False,
+        llm_only: bool = False,
+        topk: int = 10,
+        model: str | None = None,
+        history: list[dict[str, str]] | None = None,
+    ) -> dict:
+        """完成路由、檢索、跨論文關係與深度筆記組裝，回傳 (system, messages, meta) 供 chat / stream 共用。"""
+        eff_model = (model or "").strip() or getattr(self.llm, "chat_model", "") or None
+        hist = [h for h in (history or []) if h.get("role") in ("user", "assistant") and h.get("content")][-6:]
+        r = self.route(query, history=hist)
+        eff_confs = confs or r["confs"] or None
+        eff_types = types or r["types"] or None
+        eff_llm_only = llm_only or bool(r["llm_only"])
+        kws = [k for k in (r.get("keywords") or []) if _keep_kw(k)]
+        embed_warning: str | None = None
+
+        if r["route"] in ("count", "aggregate") and (kws or r.get("query_en")):
+            hits: list[dict] = []
+            q_note = query
             if r["route"] == "aggregate":
-                # PageIndex 優先:主題總覽題先走樹導航——分類節點=該主題的
-                # 策展完整集,比關鍵詞 ANY 掃描(「LLM」一詞匹配三千篇)乾淨得多
+                # 語意池彙整：改用相對分位門檻（適配 EmbeddingGemma 2 與 nomic 等不同相似度分布）
                 try:
-                    pool, tree_paths = self.tree_navigate(r["query_en"], cap=600)
+                    v = self._emb_query(r["query_en"] or query)
+                    scores = self.emb @ v
+                    order = np.argsort(-scores)
+                    if len(order) > 0:
+                        top_val = float(scores[order[0]])
+                        p98 = float(np.percentile(scores, 98.5)) if len(scores) >= 100 else top_val - 0.14
+                        cutoff = max(p98, top_val - 0.14)
+                        seen_t: set[str] = set()
+                        for i in order:
+                            sc = float(scores[i])
+                            if sc < cutoff or len(hits) >= 60:
+                                break
+                            m = self.meta[i]
+                            if not self._pass_filters(m, eff_confs, eff_types, eff_llm_only,
+                                                      categories=categories, note_only=note_only):
+                                continue
+                            nt = norm_title(m["title"])
+                            if nt in seen_t:
+                                continue
+                            seen_t.add(nt)
+                            hits.append({**m, "score": round(sc, 3), "lex_hits": 0})
+                        q_note = f"{query}（彙整來源：語意檢索 top-{len(hits)}，總數為下界）"
                 except Exception:  # noqa: BLE001
-                    pool = []
-                # 品質守門:樹池 top10 的語意貼合度若明顯輸給全庫平面 top10,
-                # 代表領航員拐錯分支 → 放棄樹,退回掃描(20B 領航會迷路)
-                if pool:
-                    v = self._emb_query(r["query_en"])
-                    pool_top = sorted(float(self.emb[i] @ v) for i in set(pool))[-10:]
-                    flat_top = np.sort(self.emb @ v)[-10:]
-                    if (sum(pool_top) / len(pool_top)) < (float(flat_top.mean()) - 0.05):
-                        pool, tree_paths = [], []
-                if 10 <= len(pool) <= 600:
-                    seen_t = set()
-                    for i in pool:
-                        m = self.meta[i]
-                        if not self._pass_filters(m, confs, types, llm_only):
-                            continue
-                        nt = norm_title(m["title"])
-                        if nt in seen_t:
-                            continue
-                        seen_t.add(nt)
-                        hits.append({**m, "score": "", "lex_hits": 0})
-                else:
-                    tree_paths = []
-            if not hits and r["route"] == "aggregate":
-                # 樹被守門拒絕 → 語意池彙整:向量 top-60(cos≥0.55)當調查集。
-                # 關鍵詞掃描對語意型總覽天生不合(ANY 過寬/AND 過嚴),只留給 count。
-                v = self._emb_query(r["query_en"])
-                scores = self.emb @ v
-                order = np.argsort(-scores)
-                seen_t = set()
-                for i in order:
-                    if float(scores[i]) < 0.55 or len(hits) >= 60:
-                        break
-                    m = self.meta[i]
-                    if not self._pass_filters(m, confs, types, llm_only):
-                        continue
-                    nt = norm_title(m["title"])
-                    if nt in seen_t:
-                        continue
-                    seen_t.add(nt)
-                    hits.append({**m, "score": round(float(scores[i]), 3), "lex_hits": 0})
-                query = query + "(彙整來源:語意檢索池 cos≥0.55,非完整枚舉——總數為下界)"
+                    embed_warning = "Embedding 服務暫時無法連線，已自動降級為關鍵詞檢索。"
             if not hits:
-                # count 路由:AND 嚴匹配,掛零退 ANY 並註記
-                hits = self.scan(kws, confs, types, llm_only, mode="all")
+                hits = self.scan(kws or _lex_tokens(query), eff_confs, eff_types, eff_llm_only,
+                                 mode="all", categories=categories, note_only=note_only)
                 if not hits:
-                    hits = self.scan(kws, confs, types, llm_only, mode="any")
-                    query = query + "(注意:嚴格 AND 匹配為 0,以下是寬鬆 ANY 匹配結果)"
+                    hits = self.scan(kws or _lex_tokens(query), eff_confs, eff_types, eff_llm_only,
+                                     mode="any", categories=categories, note_only=note_only)
+                    q_note = f"{query}（注意：嚴格 AND 匹配為 0，以下為寬鬆 ANY 匹配結果）"
             by_conf = Counter(h["venue"] for h in hits)
             by_type = Counter(h["type"] for h in hits)
+            shown = hits[:50]  # 與右側欄 sources 數量完全一致，避免出現斷頭引用
             table = "\n".join(
-                f"[{n+1}] {h['title']}({h['venue']} {h['type']};{h['topic']})"
-                for n, h in enumerate(hits[:100]))
-            src_note = (f"分類樹節點:{';'.join(tree_paths)}" if tree_paths
-                        else f"關鍵詞:{'、'.join(kws)}")
-            stats = (f"總數:{len(hits)}({src_note})\n"
-                     f"依會議:{dict(by_conf)}\n依形式:{dict(by_type)}"
-                     + ("\n(清單只列前 100,統計為全量)" if len(hits) > 100 else ""))
-            ans = self.chat(AGG_SYS, f"問題:{query}\n\n=== 統計 ===\n{stats}\n\n"
-                                     f"=== 完整匹配清單 ===\n{table or '(無匹配)'}")
-            return {"answer": ans, "sources": hits[:50], "route": r["route"],
-                    "keywords": kws, "total": len(hits), "tree_paths": tree_paths}
+                f"[{n+1}] {h['title']}（{h['venue']} {h['type']}；{category_of(h)}）"
+                + (f" — {h['insight'][:120]}" if h.get("insight") else "")
+                for n, h in enumerate(shown)
+            )
+            stats = (
+                f"總數：{len(hits)}（關鍵詞：{'、'.join(kws) or '語意檢索'}）\n"
+                f"依會議：{dict(by_conf)}\n依形式：{dict(by_type)}"
+                + ("\n（清單與右側引用欄僅列前 50 篇，統計為全量）" if len(hits) > 50 else "")
+            )
+            edge_lines, topic_lines = self._gather_edges_and_topics(shown[:20], max_edges=6, max_topics=2)
+            figures = self._gather_figures(shown[:8], max_figs=4, per_paper=1)
+            extra = ""
+            if topic_lines:
+                extra += "\n\n=== 相關主題整合摘要 ===\n" + "\n".join(topic_lines)
+            if edge_lines:
+                extra += "\n\n=== 跨論文關係洞見 ===\n" + "\n".join(edge_lines)
+            user_prompt = f"問題：{q_note}\n\n=== 統計 ===\n{stats}\n\n=== 匹配清單（共列 {len(shown)} 篇） ===\n{table or '(無匹配)'}{extra}"
+            messages = [*hist, {"role": "user", "content": user_prompt}]
+            return {
+                "system": AGG_SYS,
+                "messages": messages,
+                "model": eff_model,
+                "meta": {
+                    "sources": shown,
+                    "route": r["route"],
+                    "model": eff_model,
+                    "keywords": kws,
+                    "total": len(hits),
+                    "tree_paths": [],
+                    "edges_used": len(edge_lines),
+                    "topics_used": [ln.split("】", 1)[0].lstrip("- 【") for ln in topic_lines],
+                    "embed_warning": embed_warning,
+                    "figures": figures,
+                },
+            }
 
-        hits = self.hybrid(r["query_en"], kws, confs, types, llm_only,
-                           topk=max(topk, 8), raw_query=query)
-        # PageIndex 樹導航融合:樹選出的候選池與 hybrid 結果做 RRF
-        tree_paths: list[str] = []
+        # lookup 路徑：hybrid 融合（精簡上下文以降低 prefill 延遲）
+        search_q = r.get("query_en") or query
         try:
-            pool, tree_paths = self.tree_navigate(r["query_en"])
+            hits = self.hybrid(search_q, kws, eff_confs, eff_types, eff_llm_only,
+                               topk=max(min(topk, 8), 6), raw_query=query,
+                               categories=categories, note_only=note_only)
         except Exception:  # noqa: BLE001
-            pool = []
-        if pool:
-            v = self._emb_query(r["query_en"])
-            pool_scored = sorted(((float(self.emb[i] @ v), i) for i in set(pool)),
-                                 reverse=True)
-            tree_hits = []
-            seen_t = set()
-            for s, i in pool_scored:
-                m = self.meta[i]
-                if not self._pass_filters(m, confs, types, llm_only):
-                    continue
-                nt = norm_title(m["title"])
-                if nt in seen_t:
-                    continue
-                seen_t.add(nt)
-                tree_hits.append({**m, "score": round(s, 4)})
-                if len(tree_hits) >= topk:
-                    break
-            # RRF 融合兩個排名
-            rank_h = {norm_title(h["title"]): n for n, h in enumerate(hits)}
-            rank_t = {norm_title(h["title"]): n for n, h in enumerate(tree_hits)}
-            by_title = {norm_title(h["title"]): h for h in hits + tree_hits}
-            fused = sorted(by_title.items(),
-                           key=lambda kv: -(1 / (60 + rank_h.get(kv[0], 999))
-                                            + 1 / (60 + rank_t.get(kv[0], 999))))
-            hits = [h for _, h in fused[:max(topk, 8)]]
-        ctx = "\n\n".join(
-            f"[{n+1}] {h['title']}({h['venue']} {h['type']};主題 {h['topic']})\n"
-            + (f"核心洞見:{h['insight']}\n" if h.get("insight") else "")
-            + f"{(h['abstract'] or '(無摘要)')[:1200]}"
-            for n, h in enumerate(hits))
-        ans = self.chat(ASK_SYS, f"問題:{query}\n\n=== 檢索結果 ===\n{ctx}")
-        return {"answer": ans, "sources": hits, "route": r["route"],
-                "keywords": kws, "tree_paths": tree_paths}
+            hits = []
+        edge_lines, topic_lines = self._gather_edges_and_topics(hits, max_edges=6, max_topics=2)
+        figures = self._gather_figures(hits, max_figs=6, per_paper=2)
+        blocks = []
+        for n, h in enumerate(hits):
+            parts = [f"[{n+1}] {h['title']}（{h['venue']} {h['type']}；{category_of(h)}"
+                     + (f" / {h['subcategory']}" if h.get("subcategory") else "") + "）"]
+            if h.get("insight"):
+                parts.append(f"核心洞見：{h['insight']}")
+            if h.get("method"):
+                parts.append(f"方法：{h['method'][:300]}")
+            if h.get("evidence"):
+                parts.append(f"證據：{h['evidence'][:200]}")
+            excerpt = self._note_excerpt(h.get("note_path", ""), 600) if n < 3 else ""
+            if excerpt:
+                parts.append(f"筆記摘錄：\n{excerpt}")
+            else:
+                parts.append(f"摘要：{(h['abstract'] or '(無摘要)')[:650]}")
+            blocks.append("\n".join(parts))
+        ctx = "\n\n".join(blocks)
+        if topic_lines:
+            ctx += "\n\n=== 相關主題整合 ===\n" + "\n".join(topic_lines)
+        if edge_lines:
+            ctx += "\n\n=== 跨論文關係洞見 ===\n" + "\n".join(edge_lines)
+        user_prompt = f"問題：{query}\n\n=== 檢索論文 ===\n{ctx or '(無匹配論文)'}"
+        messages = [*hist, {"role": "user", "content": user_prompt}]
+        return {
+            "system": ASK_SYS,
+            "messages": messages,
+            "model": eff_model,
+            "meta": {
+                "sources": hits,
+                "route": r["route"],
+                "model": eff_model,
+                "keywords": kws,
+                "tree_paths": [],
+                "edges_used": len(edge_lines),
+                "topics_used": [ln.split("】", 1)[0].lstrip("- 【") for ln in topic_lines],
+                "embed_warning": embed_warning,
+                "figures": figures,
+            },
+        }
+
+    def ask(
+        self,
+        query: str,
+        confs=None,
+        types=None,
+        categories=None,
+        note_only: bool = False,
+        llm_only: bool = False,
+        topk: int = 10,
+        model: str | None = None,
+        history: list[dict[str, str]] | None = None,
+    ) -> dict:
+        prep = self.prepare_ask(
+            query, confs=confs, types=types, categories=categories,
+            note_only=note_only, llm_only=llm_only, topk=topk, model=model, history=history,
+        )
+        ans = "".join(stream_answer(self.llm, prep))
+        return {"answer": ans, **prep["meta"]}

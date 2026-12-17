@@ -16,6 +16,7 @@ export interface Paper {
   note_path?: string
   url?: string
   pdf_url?: string
+  code_url?: string
   path?: string
   llm_related?: string
   tech_tags?: string[]
@@ -33,7 +34,18 @@ export interface RouteInfo {
   llm_only: boolean
 }
 
+export interface AskFigure {
+  name: string
+  url: string
+  paper_index: number
+  paper_title: string
+  conf: string
+  pid: string
+  caption: string
+}
+
 export interface AskResponse {
+  pdf?: { key: string; pages: number[] } | null
   answer: string
   sources: Paper[]
   route: string
@@ -42,6 +54,11 @@ export interface AskResponse {
   tree_paths?: string[]
   concept_names?: string[]
   mode?: string
+  model?: string | null
+  edges_used?: number
+  topics_used?: string[]
+  embed_warning?: string | null
+  figures?: AskFigure[]
 }
 
 export interface SearchResponse {
@@ -107,12 +124,19 @@ export interface Stats {
 }
 
 // 研究地圖點:[x,y,conf,type,topic,title,id,has_note]
-export type MapPoint = [number, number, string, string, string, string, string | number, number]
+export type MapPoint = [
+  number, number, string, string, string, string, string | number, number,
+  string?, string?,
+]
 
 export interface TreeNode {
   id: string
   name: string
   count: number
+  note_count?: number
+  kind?: 'category' | 'subcategory'
+  category?: string
+  subcategory?: string
   children?: TreeNode[]
 }
 
@@ -136,6 +160,8 @@ export interface PaperDetail extends Paper {
     note: boolean
   }[]
   note_md?: string
+  /** 這篇抽出來、但筆記正文沒引用的圖檔(總覽圖卡在前);前端補顯示 */
+  note_figs?: string[]
 }
 
 // ── 會議管理 ──

@@ -13,16 +13,133 @@ import type {
 // 相對路徑，經 Vite dev proxy 轉送到 FastAPI。
 export const api = axios.create({ baseURL: '' })
 
-export async function ask(query: string, opts: Partial<{
-  confs: string[]; types: string[]; llm_only: boolean; topk: number
-}> = {}) {
+export interface EmbeddingProfile {
+  id: string
+  label: string
+  model: string
+  api: string
+  dim: number
+  note: string
+  indexed: number
+  total: number
+  ready: boolean
+  online: boolean
+  active: boolean
+}
+export interface EmbeddingReindexStatus {
+  running: boolean
+  profile?: string
+  model?: string
+  done?: number
+  total?: number
+  rate?: number
+  error?: string | null
+  started_at?: string
+  finished_at?: string
+  updated_at?: string
+}
+export interface EmbeddingSettings {
+  active_id: string
+  total_papers: number
+  profiles: EmbeddingProfile[]
+  reindex: EmbeddingReindexStatus
+}
+export async function getEmbeddingSettings() {
+  const { data } = await api.get<EmbeddingSettings>('/api/settings/embeddings')
+  return data
+}
+export async function switchEmbedding(activeId: string) {
+  const { data } = await api.post<EmbeddingSettings>('/api/settings/embeddings', { active_id: activeId })
+  return data
+}
+export async function startEmbeddingReindex(profileId: string, opts?: { force?: boolean; activateOnDone?: boolean }) {
+  const { data } = await api.post<EmbeddingSettings>('/api/settings/embeddings/reindex', {
+    profile_id: profileId,
+    force: opts?.force ?? false,
+    activate_on_done: opts?.activateOnDone ?? true,
+  })
+  return data
+}
+
+export interface AskModelOption {
+  id: string; label: string; group: string
+}
+export async function getAskModels() {
+  const { data } = await api.get<{ models: AskModelOption[]; default: string }>('/api/ask/models')
+  return data
+}
+
+export interface ChatTurn {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export interface AskOpts {
+  note?: { conf: string; id: string }
+  confs?: string[]
+  types?: string[]
+  categories?: string[]
+  note_only?: boolean
+  llm_only?: boolean
+  topk?: number
+  model?: string
+  history?: ChatTurn[]
+  conversation?: { chat: string; position: number; turn_id: string; replace?: string }
+}
+
+export type AskStreamEvent =
+  | { type: 'status'; text: string }
+  | ({ type: 'meta' } & Omit<AskResponse, 'answer'>)
+  | { type: 'delta'; text: string }
+  | { type: 'done' }
+  | { type: 'error'; text: string }
+
+export async function ask(query: string, opts: AskOpts = {}) {
   const { data } = await api.post<AskResponse>('/api/ask', { query, ...opts })
   return data
 }
 
-export async function search(query: string, opts: Partial<{
-  confs: string[]; types: string[]; llm_only: boolean; topk: number
-}> = {}) {
+export async function askStream(
+  query: string,
+  opts: AskOpts,
+  onEvent: (ev: AskStreamEvent) => void,
+  signal?: AbortSignal,
+  chatKey?: string,
+) {
+  const base = (api.defaults.baseURL || '').replace(/\/$/, '')
+  const resp = await fetch(`${base}/api/ask/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...(chatKey ? { 'X-Chat-Key': chatKey } : {}) },
+    body: JSON.stringify({ query, ...opts }),
+    signal,
+  })
+  if (!resp.ok || !resp.body) {
+    const txt = await resp.text().catch(() => '')
+    throw new Error(txt || `伺服器回應 ${resp.status}`)
+  }
+  const reader = resp.body.getReader()
+  const decoder = new TextDecoder()
+  let buf = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buf += decoder.decode(value, { stream: true })
+    const parts = buf.split('\n\n')
+    buf = parts.pop() ?? ''
+    for (const part of parts) {
+      for (const line of part.split('\n')) {
+        if (!line.startsWith('data:')) continue
+        const body = line.slice(5).trim()
+        if (!body) continue
+        let event: AskStreamEvent
+        try { event = JSON.parse(body) } catch { continue }
+        onEvent(event)
+      }
+    }
+  }
+}
+
+export async function search(query: string, opts: AskOpts = {}) {
   const { data } = await api.post<SearchResponse>('/api/search', { query, ...opts })
   return data
 }
@@ -68,9 +185,15 @@ export async function getMap() {
   return data.points
 }
 
+export interface TreeResponse {
+  tree: TreeNode[]
+  venues: string[]
+  total: number
+  total_notes: number
+}
 export async function getTree() {
-  const { data } = await api.get<{ tree: TreeNode[] }>('/api/tree')
-  return data.tree
+  const { data } = await api.get<TreeResponse>('/api/tree')
+  return data
 }
 
 export async function getNode(id: string) {
@@ -270,18 +393,63 @@ export interface KEdge {
 export interface KNode {
   id: string; kind: 'note' | 'ext' | 'topic'; title: string; title_zh?: string; conf?: string; pid?: string
   venue?: string; folder?: string; topics?: string[]; summary?: string; papers?: string[]
+  keywords?: string[]; scope?: string
 }
 export interface KPaperEdge extends KEdge {
   outgoing: boolean
   other: { id: string; conf: string; pid: string; title: string; title_zh?: string; venue?: string; has_note: boolean }
 }
-export async function getKnowledgeGraph(includeExt: boolean) {
-  const { data } = await api.get<{ nodes: KNode[]; edges: KEdge[]; counts: Record<string, number> }>(
-    '/api/knowledge/graph', { params: { include_ext: includeExt } })
+export async function getKnowledgeGraph(includeExt: boolean, opts?: { q?: string; venue?: string; maxNodes?: number }) {
+  const params: Record<string, string | number | boolean> = { include_ext: includeExt }
+  if (opts?.q?.trim()) params.q = opts.q.trim()
+  if (opts?.venue) params.venue = opts.venue
+  if (opts?.maxNodes != null) params.max_nodes = opts.maxNodes
+  const { data } = await api.get<{ nodes: KNode[]; edges: KEdge[]; venues?: string[]; counts: Record<string, number> }>(
+    '/api/knowledge/graph', { params })
+  return data
+}
+export interface KPaperBrief {
+  id: string; conf: string; pid: string; title: string; title_zh?: string; venue?: string
+  category?: string; subcategory?: string; has_note: boolean
+}
+export interface KEdgeItem extends KEdge {
+  paper_a: KPaperBrief
+  paper_b: KPaperBrief
+}
+export interface KHub extends KPaperBrief {
+  degree: number; contradicts: number; builds_on: number
+}
+export interface KEdgePage {
+  items: KEdgeItem[]
+  total: number
+  counts: Record<string, number>
+  venues: string[]
+  categories: { name: string; count: number }[]
+  subcategories: { name: string; count: number }[]
+  hubs: KHub[]
+}
+export async function getKnowledgeEdges(opts: {
+  relation?: string; category?: string; subcategory?: string; q?: string; venue?: string; crossVenue?: boolean
+  includeExt?: boolean; sort?: 'priority' | 'confidence' | 'recent'
+  offset?: number; limit?: number
+}) {
+  const params: Record<string, string | number | boolean> = {
+    offset: opts.offset ?? 0,
+    limit: opts.limit ?? 24,
+    sort: opts.sort ?? 'priority',
+  }
+  if (opts.relation) params.relation = opts.relation
+  if (opts.category) params.category = opts.category
+  if (opts.subcategory) params.subcategory = opts.subcategory
+  if (opts.q?.trim()) params.q = opts.q.trim()
+  if (opts.venue) params.venue = opts.venue
+  if (opts.crossVenue) params.cross_venue = true
+  if (opts.includeExt) params.include_ext = true
+  const { data } = await api.get<KEdgePage>('/api/knowledge/edges', { params })
   return data
 }
 export async function getPaperLinks(conf: string, id: string) {
-  const { data } = await api.get<{ edges: KPaperEdge[]; topics: { id: string; name: string; summary: string }[] }>(
+  const { data } = await api.get<{ paper?: KPaperBrief; edges: KPaperEdge[]; topics: { id: string; name: string; summary: string }[] }>(
     `/api/knowledge/paper/${encodeURIComponent(conf)}/${encodeURIComponent(id)}`)
   return data
 }
@@ -384,7 +552,8 @@ export async function getTopic(tid: string) {
   const { data } = await api.get<TopicDetail>(`/api/knowledge/topic/${encodeURIComponent(tid)}`)
   return data
 }
-export const topicHref = (tid: string) => `/topics/${encodeURIComponent(tid)}`
+// 問題融合(fusion:*)有自己的區塊 /fusions;其他主題在 /topics
+export const topicHref = (tid: string) => `/${tid.startsWith('fusion:') ? 'fusions' : 'topics'}/${encodeURIComponent(tid)}`
 export async function getNoteIndex() {
   const { data } = await api.get<Record<string, string>>('/api/knowledge/note-index')
   return data
@@ -467,4 +636,85 @@ export async function patchHypothesis(tid: string, idx: number, body: {
   const { data } = await api.patch<{ hypotheses: SynthesisHypothesis[] }>(
     `/api/knowledge/topic/${encodeURIComponent(tid)}/hypothesis/${idx}`, body)
   return data.hypotheses
+}
+
+// ── Repo 解析(DeepWiki MCP)──
+export type RepoStatus = 'queued' | 'running' | 'done' | 'error'
+export interface RepoMeta {
+  full_name?: string; description?: string; stars?: number | null; forks?: number | null
+  language?: string; license?: string; topics?: string[]; homepage?: string
+  default_branch?: string; pushed_at?: string; archived?: boolean
+}
+export interface RepoSection { key: string; title: string; md: string; source_url: string; error: string }
+export interface RepoEngine {
+  kind: 'deepwiki' | 'local'; note?: string; hint?: string; model?: string
+  files?: string[]; context_chars?: number; status?: string; reduced?: string[]
+}
+export interface RepoLesson {
+  version: number; title: string; intro: string; exercise: string; source: string
+  initial: Record<string, unknown>
+  modules: { name: string; role: string; detail: string; path: string; key: string; inputs: string[]; value: unknown; line: number }[]
+}
+export interface RepoDoc {
+  lesson?: RepoLesson; lesson_status?: 'pending' | 'running' | 'error' | 'done'
+  repo: string; status: RepoStatus; error?: string; meta?: RepoMeta; toc?: string; engine?: RepoEngine | null
+  sections?: RepoSection[]; progress?: { done: number; total: number }
+  created?: string; updated?: string
+}
+export interface RepoSummary {
+  repo: string; status: RepoStatus; description: string; stars?: number | null; language: string
+  sections: number; progress?: { done: number; total: number }; updated?: string; error: string
+}
+export interface RepoCandidate {
+  repo: string; summary: string; category: string; date: string; note_path: string; status?: RepoStatus | null
+}
+
+export async function listRepos() {
+  const { data } = await api.get<{ items: RepoSummary[] }>('/api/repos')
+  return data.items
+}
+
+export async function getRepoCandidates() {
+  const { data } = await api.get<{ items: RepoCandidate[] }>('/api/repos/candidates')
+  return data.items
+}
+
+export async function getRepo(repo: string) {
+  const { data } = await api.get<RepoDoc>(`/api/repos/${repo.split('/').map(encodeURIComponent).join('/')}`)
+  return data
+}
+
+export async function analyzeRepo(repo: string, refresh = false) {
+  const { data } = await api.post<RepoDoc>('/api/repos', { repo, refresh })
+  return data
+}
+
+export async function generateRepoLesson(repo: string) {
+  const { data } = await api.post<RepoDoc>(repoUrl(repo) + '/lesson')
+  return data
+}
+
+export async function deleteRepo(repo: string) {
+  const { data } = await api.delete<{ deleted: number }>(`/api/repos/${repo.split('/').map(encodeURIComponent).join('/')}`)
+  return data
+}
+
+export interface RepoPathHit {
+  text: string; kind: 'file' | 'dir'; matches: string[]; line: number | null; line_end: number | null
+}
+export interface RepoFile {
+  path: string; ref: string; content: string; truncated: boolean; lines: number; language: string; html_url: string
+}
+
+const repoUrl = (repo: string) => `/api/repos/${repo.split('/').map(encodeURIComponent).join('/')}`
+
+export async function resolveRepoPaths(repo: string, texts: string[]) {
+  const { data } = await api.post<{ repo: string; ref: string; items: Record<string, RepoPathHit> }>(
+    `${repoUrl(repo)}/resolve`, { texts })
+  return data
+}
+
+export async function getRepoFile(repo: string, path: string) {
+  const { data } = await api.get<RepoFile>(`${repoUrl(repo)}/file`, { params: { path } })
+  return data
 }

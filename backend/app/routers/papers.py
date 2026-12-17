@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ..deps import get_store
+from .. import paper_text
 from ..gcc import note_models
 from ..jobs import public
 from ..store import NOTE_ROOTS, Store
@@ -116,3 +117,15 @@ def paper_pdf(conf: str, pid: str) -> FileResponse:
     return FileResponse(fp, media_type="application/pdf",
                         headers={"Content-Disposition": f'inline; filename="{pid}.pdf"',
                                  "Cache-Control": "private, max-age=86400"})
+
+@fig_router.get("/api/original/{key}.pdf")
+def indexed_pdf(key: str) -> FileResponse:
+    if not re.fullmatch(r"[a-f0-9]{64}", key):
+        raise HTTPException(404, "無效的原文識別碼")
+    path = paper_text.ROOT / key / "source.pdf"
+    if not path.is_file():
+        raise HTTPException(404, "原文快取已不存在，請重新查詢")
+    return FileResponse(path, media_type="application/pdf", headers={
+        "Content-Disposition": "inline", "Cache-Control": "private, max-age=86400",
+        "X-Content-Type-Options": "nosniff",
+    })
