@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Books, CaretRight, CheckCircle, MagnifyingGlass, Plus, ShieldCheck, Warning } from '@phosphor-icons/react'
+import { ArrowLeft, Books, CaretRight, CheckCircle, MagnifyingGlass, Plus, ShieldCheck, SidebarSimple, Warning } from '@phosphor-icons/react'
 import {
   getArea, getAreas, getKnowledgeLint, getTopic, getTopics, isAreaId, topicHref,
   type AreaSummary, type TopicDetail, type TopicPaper, type TopicSummary,
@@ -9,11 +9,13 @@ import {
 import FusionBuilder from '../components/FusionBuilder'
 import TopicGraph from '../components/TopicGraph'
 import SynthesisView from '../components/SynthesisView'
-import TopicDigest, { topicMap } from '../components/TopicDigest'
+import TopicDigest, { Toc, topicMap } from '../components/TopicDigest'
+import { FindingBody, findingTitle } from '../components/TopicNoteInline'
 import { RoutePaperRow, headline } from '../components/PaperDigest'
 import ObsidianNote from '../components/ObsidianNote'
+import Crumbs, { AutoCrumbs, SCOPE_LABEL } from '../components/Crumbs'
 import { paperHref } from '../components/PaperCard'
-import { Empty, ErrorState, PageHead, TextSkeleton, fmt } from '../components/ui'
+import { Empty, ErrorState, TextSkeleton, fmt } from '../components/ui'
 
 /* 主題整合:三層 —— 大主題(area)→ 子主題(topic)→ 個別論文筆記。
    左欄是可收合的樹;右欄依選取顯示:
@@ -21,23 +23,12 @@ import { Empty, ErrorState, PageHead, TextSkeleton, fmt } from '../components/ui
    - 子主題:「依方法」(每類做法一區,底下是論文,點開看精讀)、「依發現」(每條發現附依據論文)、「整合摘要」
    筆記內的 [[論文]] / [[子主題]] 由 ObsidianNote 轉成站內連結。 */
 
-const SCOPE_LABEL: Record<string, string> = { emnlp2026: 'EMNLP 2026' }
+// 主題地圖的會議分頁順序:有列在這裡的照順序,其餘排後面
+const RAIL_KEY = 'pa.topicsRail'
+const SCOPE_ORDER = ['emnlp2026', 'neurips2026', 'icml2026', 'cvpr2026', 'iclr2026', 'acl2026', 'all']
 const scopeOf = (t: { scope?: string }) => SCOPE_LABEL[t.scope ?? ''] ?? (t.scope || '早期主題（v2 筆記）')
 // 正文去掉 frontmatter、重複的 # 標題與「系統生成」說明框(頁首已呈現)
 const stripHead = (md: string) => md.replace(/^---\n[\s\S]*?\n---\n\s*(?:# [^\n]*\n+)?(?:> [^\n]*\n)*/, '')
-
-function Crumbs({ items }: { items: { label: string; to?: string }[] }) {
-  return (
-    <nav className="topic-crumbs" aria-label="位置">
-      {items.map((it, i) => (
-        <span key={i}>
-          {i > 0 && <CaretRight size={11} aria-hidden />}
-          {it.to ? <Link to={it.to}>{it.label}</Link> : <span>{it.label}</span>}
-        </span>
-      ))}
-    </nav>
-  )
-}
 
 /* ───────── 大主題頁 ───────── */
 function AreaReader({ aid }: { aid: string }) {
@@ -49,7 +40,11 @@ function AreaReader({ aid }: { aid: string }) {
   return (
     <article className="topic-read fade-in">
       <header className="topic-read-head">
-        <Crumbs items={[{ label: scopeOf(data), to: '/topics' }, { label: '大主題' }]} />
+        <Crumbs items={[
+          { label: '主題整合', to: '/topics' },
+          { label: scopeOf(data), to: `/topics?scope=${encodeURIComponent(data.scope ?? '')}` },
+          { label: data.name },
+        ]} />
         <h1>{data.name}</h1>
         {data.summary && <p className="topic-read-sum">{data.summary}</p>}
         <div className="meta">
@@ -67,10 +62,10 @@ function AreaReader({ aid }: { aid: string }) {
         const grid = (
           <>
             <h2>子主題 <span className="dg-h-n">{ts.length} 個</span></h2>
-            <div className="topic-cards">
+            <div className="tl-grid tl-grid-sub">
               {ts.map((t) => (
-                <Link key={t.id} to={topicHref(t.id)} className="panel topic-card">
-                  <div className="topic-card-head"><h3>{t.name}</h3><span className="num">{t.n_papers} 篇</span></div>
+                <Link key={t.id} to={topicHref(t.id)} className="tl-card tl-card-sub">
+                  <div className="tl-card-head"><h3>{t.name}</h3><span className="num">{t.n_papers} 篇</span></div>
                   <p>{desc.get(t.name) || t.summary}</p>
                 </Link>
               ))}
@@ -112,27 +107,29 @@ function PaperList({ data, papers }: { data: TopicDetail; papers: TopicPaper[] }
 
 function MethodsView({ data }: { data: TopicDetail }) {
   const groups = methodGroups(data)
+  const toc = useMemo(() => groups.map((g, i) => ({ id: `m-${i}`, label: g.name })), [data])  // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="mview">
-      <p className="mview-hint">這個子主題的論文依「做法」分成 {groups.length} 類。每類先說明思路與代價，下面是屬於它的論文：點一篇在原地展開精讀，或點「完整筆記」看全文。</p>
-      <nav className="mchips" aria-label="方法">
+    <div className="dg-wrap">
+      <div className="tr-view">
         {groups.map((g, i) => (
-          <a key={g.name} href={`#m-${i}`}>{g.name} <span className="num">{g.papers.length + g.auto.length}</span></a>
+          <section key={g.name} id={`m-${i}`} className="tr-sec">
+            <header className="tr-sec-h">
+              <span className="tr-sec-n" aria-hidden>{i + 1}</span>
+              <h2>{g.name}</h2>
+              <span className="tr-sec-count">{g.papers.length + g.auto.length} 篇</span>
+            </header>
+            {g.intro && <p className="tr-sec-idea">{g.intro}</p>}
+            <PaperList data={data} papers={g.papers} />
+            {g.auto.length > 0 && (
+              <>
+                <div className="tr-sub-h">相近論文 <span>依內容相似度歸入這一類</span></div>
+                <PaperList data={data} papers={g.auto} />
+              </>
+            )}
+          </section>
         ))}
-      </nav>
-      {groups.map((g, i) => (
-        <section key={g.name} id={`m-${i}`} className="msec">
-          <h2><span className="msec-n">{i + 1}</span>{g.name} <span className="dg-h-n">{g.papers.length + g.auto.length} 篇</span></h2>
-          {g.intro && <p className="msec-idea">{g.intro}</p>}
-          <PaperList data={data} papers={g.papers} />
-          {g.auto.length > 0 && (
-            <>
-              <div className="pnote-auto">相近論文（依內容相似度歸入這一類）</div>
-              <PaperList data={data} papers={g.auto} />
-            </>
-          )}
-        </section>
-      ))}
+      </div>
+      <Toc items={toc} />
     </div>
   )
 }
@@ -146,53 +143,73 @@ const KINDS: { k: string; label: string; hint: string }[] = [
   { k: 'open', label: '尚未解決', hint: '還沒有人解決、可以當研究題目的問題' },
 ]
 
-function FindingCard({ data, f, n }: { data: TopicDetail; f: TopicDetail['findings'][number]; n: number }) {
-  const [open, setOpen] = useState(false)
+/* 一條發現 = 一列:平常只看標題(好掃讀),點開才看結構化說明(結論 / 依據逐條)與依據論文 */
+function FindingRow({ data, f, open, onToggle }: {
+  data: TopicDetail; f: TopicDetail['findings'][number]; open: boolean; onToggle: () => void
+}) {
   const byId = new Map(data.papers.map((p) => [p.id, p]))
   const ps = f.papers.map((x) => byId.get(x)).filter(Boolean) as TopicPaper[]
   return (
-    <div className="fcard">
-      <div className="fcard-head">
-        <span className="fcard-n">{n}</span>
-        <div className="fcard-main">
-          {f.title && <h3>{f.title}</h3>}
-          {f.text && <ObsidianNote src={f.text} />}
+    <li className={`tr-f${open ? ' is-open' : ''}`}>
+      <button className="tr-f-h" aria-expanded={open} onClick={onToggle}>
+        <CaretRight size={14} className="tr-f-caret" aria-hidden />
+        <span className="tr-f-t">{findingTitle(f.title, f.text)}</span>
+        {ps.length > 0 && <span className="tr-f-n">{ps.length} 篇</span>}
+      </button>
+      {open && (
+        <div className="tr-f-body">
+          {f.text && <FindingBody text={f.text} />}
+          {ps.length > 0 && (
+            <>
+              <div className="tr-sub-h">依據論文</div>
+              <PaperList data={data} papers={ps} />
+            </>
+          )}
         </div>
-      </div>
-      {ps.length > 0 && (
-        <>
-          <button className="fcard-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-            <CaretRight size={12} className={open ? 'rot' : ''} />依據論文 {ps.length} 篇
-          </button>
-          {open && <PaperList data={data} papers={ps} />}
-        </>
       )}
-    </div>
+    </li>
   )
 }
 
 function FindingsView({ data }: { data: TopicDetail }) {
   const groups = KINDS.map((x) => ({ ...x, fs: data.findings.filter((f) => f.kind === x.k) })).filter((g) => g.fs.length)
+  const [open, setOpen] = useState<Set<string>>(new Set())
+  const toc = useMemo(() => groups.map((g) => ({ id: `f-${g.k}`, label: `${g.label}（${g.fs.length}）` })), [data])  // eslint-disable-line react-hooks/exhaustive-deps
   if (!groups.length) return <p className="dim">這個子主題還沒有整理出發現；等 agent 精讀版產生後就會出現。</p>
+  const all = groups.flatMap((g) => g.fs.map((_f, i) => `${g.k}-${i}`))
+  const allOpen = all.every((k) => open.has(k))
+  const toggle = (k: string) => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n })
   return (
-    <div className="mview">
-      <p className="mview-hint">把整個子主題的結論按「發現」分區。每條發現下面列出依據的論文，展開後可以逐篇查證。</p>
-      <nav className="mchips" aria-label="發現類型">
-        {groups.map((g) => <a key={g.k} href={`#f-${g.k}`}>{g.label} <span className="num">{g.fs.length}</span></a>)}
-      </nav>
-      {groups.map((g) => (
-        <section key={g.k} id={`f-${g.k}`} className="msec">
-          <h2>{g.label} <span className="dg-h-n">{g.fs.length} 條</span></h2>
-          <p className="msec-idea">{g.hint}</p>
-          <div className="fcards">{g.fs.map((f, i) => <FindingCard key={i} data={data} f={f} n={i + 1} />)}</div>
-        </section>
-      ))}
+    <div className="dg-wrap">
+      <div className="tr-view">
+        <div className="tr-tools">
+          <button className="tr-tool" onClick={() => setOpen(allOpen ? new Set() : new Set(all))}>
+            {allOpen ? '全部收合' : '全部展開'}
+          </button>
+        </div>
+        {groups.map((g) => (
+          <section key={g.k} id={`f-${g.k}`} className={`tr-sec tr-kind-${g.k}`}>
+            <header className="tr-sec-h">
+              <span className="tr-kind-dot" aria-hidden />
+              <h2>{g.label}</h2>
+              <span className="tr-sec-count">{g.fs.length} 條</span>
+            </header>
+            <p className="tr-sec-idea">{g.hint}</p>
+            <ul className="tr-fs">
+              {g.fs.map((f, i) => (
+                <FindingRow key={i} data={data} f={f} open={open.has(`${g.k}-${i}`)} onToggle={() => toggle(`${g.k}-${i}`)} />
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+      <Toc items={toc} />
     </div>
   )
 }
 
 /* ───────── 子主題頁 ───────── */
-type Tab = 'methods' | 'findings' | 'synth'
+type Tab = 'overview' | 'methods' | 'findings'
 
 function TopicReader({
   tid,
@@ -210,9 +227,9 @@ function TopicReader({
   const navigate = useNavigate()
   // 舊網址指向已被合併的子主題時,API 回傳合併後的主題 → 換成新網址
   useEffect(() => { if (data && data.id !== tid) navigate(topicHref(data.id), { replace: true }) }, [data, tid, navigate])
-  const [tab, setTab] = useState<Tab>('methods')
-  useEffect(() => { window.scrollTo({ top: 0 }); setTab('methods') }, [tid])
-  // 左欄點方法 → #m-<i>:切到「依方法」並捲到該區
+  const [tab, setTab] = useState<Tab>('overview')
+  useEffect(() => { window.scrollTo({ top: 0 }); setTab('overview') }, [tid])
+  // 左欄點方法 → #m-<i>:切到「方法」並捲到該區
   useEffect(() => {
     if (!data || !hash.startsWith('#m-')) return
     setTab('methods')
@@ -234,36 +251,49 @@ function TopicReader({
   }
   const lead = data.md.match(/^## 一句話[^\n]*\n+([\s\S]*?)(?=^## |$(?![\s\S]))/m)?.[1]?.trim()
   const nGroups = methodGroups(data).length
+  const tabs: { k: Tab; label: string; n?: number }[] = [
+    { k: 'overview', label: '總覽' },
+    { k: 'methods', label: '方法', n: nGroups },
+    ...(data.findings.length ? [{ k: 'findings' as Tab, label: '發現', n: data.findings.length }] : []),
+  ]
+  const pick = (k: Tab) => { setTab(k); const top = document.querySelector('.tr-tabs')?.getBoundingClientRect().top; if (top !== undefined && top < 0) document.querySelector('.tr-tabs')?.scrollIntoView({ block: 'start' }) }
   return (
-    <article className="topic-read fade-in">
-      <header className="topic-read-head">
+    <article className="topic-read tr fade-in">
+      <header className="tr-head">
         <Crumbs items={[
-          { label: scopeOf(data), to: '/topics' },
+          { label: '主題整合', to: '/topics' },
+          { label: scopeOf(data), to: `/topics?scope=${encodeURIComponent(data.scope ?? '')}` },
           ...(data.area ? [{ label: data.area.name, to: topicHref(data.area.id) }] : []),
+          { label: data.name },
         ]} />
         <h1>{data.name}</h1>
-        <div className="meta">
-          <span className="tag">{fmt(data.papers.length)} 篇論文</span>
-          <span className="tag">{nGroups} 類方法</span>
-          {data.findings.length > 0 && <span className="tag">{data.findings.length} 條發現</span>}
+        <div className="tr-stats">
+          <span><b>{fmt(data.papers.length)}</b> 篇論文</span>
+          <span><b>{nGroups}</b> 類方法</span>
+          {data.findings.length > 0 && <span><b>{data.findings.length}</b> 條發現</span>}
           {data.style === 'agent' && data.agent && (
-            <span className="tag tag-agent" title={`agent 讀了 ${data.agent.papers_read} 篇、${data.agent.tool_calls} 次工具呼叫`}>Agent 精讀版</span>
+            <span className="tr-badge" title={`agent 讀了 ${data.agent.papers_read} 篇、${data.agent.tool_calls} 次工具呼叫`}>
+              <CheckCircle size={13} weight="fill" aria-hidden />Agent 精讀版
+            </span>
           )}
         </div>
-        {lead && <div className="dg-lead topic-lead"><ObsidianNote src={lead} /></div>}
+        {lead && <div className="tr-lead"><ObsidianNote src={lead} /></div>}
       </header>
-      <div className="seg topic-tabs" role="tablist">
-        <button role="tab" aria-selected={tab === 'methods'} className={tab === 'methods' ? 'on' : ''} onClick={() => setTab('methods')}>
-          依方法 <span className="num">{nGroups}</span>
-        </button>
-        <button role="tab" aria-selected={tab === 'findings'} className={tab === 'findings' ? 'on' : ''} onClick={() => setTab('findings')}>
-          依發現 <span className="num">{data.findings.length}</span>
-        </button>
-        <button role="tab" aria-selected={tab === 'synth'} className={tab === 'synth' ? 'on' : ''} onClick={() => setTab('synth')}>整合摘要</button>
+      <div className="tr-tabs" role="tablist" aria-label="檢視方式">
+        {tabs.map((t) => (
+          <button key={t.k} role="tab" aria-selected={tab === t.k} className={tab === t.k ? 'on' : ''} onClick={() => pick(t.k)}>
+            {t.label}{t.n !== undefined && <span className="num">{t.n}</span>}
+          </button>
+        ))}
       </div>
-      {tab === 'methods' && <MethodsView data={data} />}
-      {tab === 'findings' && <FindingsView data={data} />}
-      {tab === 'synth' && <TopicDigest md={stripHead(data.md)} papers={data.papers} cards={data.cards} digests={data.digests} />}
+      <div role="tabpanel" className="tr-panel">
+        {tab === 'overview' && (
+          <TopicDigest md={stripHead(data.md)} omit={['lead', 'routes', ...(data.findings.length ? ['findings' as const] : [])]}
+            papers={data.papers} cards={data.cards} digests={data.digests} />
+        )}
+        {tab === 'methods' && <MethodsView data={data} />}
+        {tab === 'findings' && <FindingsView data={data} />}
+      </div>
     </article>
   )
 }
@@ -296,7 +326,7 @@ function buildTree(topics: TopicSummary[], areas: AreaSummary[], term: string): 
   return [...scopes.values()]
 }
 
-function Rail({ sel, onPick, onCreateFusion }: { sel?: string; onPick?: () => void; onCreateFusion: () => void }) {
+function Rail({ sel, onPick, onCreateFusion, onCollapse }: { sel?: string; onPick?: () => void; onCreateFusion: () => void; onCollapse?: () => void }) {
   const topics = useQuery({ queryKey: ['ktopics'], queryFn: getTopics, staleTime: 60_000 })
   const areas = useQuery({ queryKey: ['kareas'], queryFn: getAreas, staleTime: 60_000 })
   const [q, setQ] = useState('')
@@ -320,36 +350,50 @@ function Rail({ sel, onPick, onCreateFusion }: { sel?: string; onPick?: () => vo
   }, [topics.data, term])
   const [open, setOpen] = useState<Set<string>>(new Set())
   // 選到子主題時,自動展開它所屬的大主題
-  const selArea = sel && (isAreaId(sel) ? sel : topics.data?.find((t) => t.id === sel)?.area)
-  useEffect(() => {
-    if (selArea) setOpen((s) => (s.has(selArea) ? s : new Set(s).add(selArea)))
-  }, [selArea])
+  // 大主題一律預設收合(點箭頭才展開);閱讀子主題時,只把它所屬的大主題標成目前位置,不自動展開
+  const selArea = sel && !isAreaId(sel) ? topics.data?.find((t) => t.id === sel)?.area : undefined
   const toggle = (id: string) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  // 左欄只列「目前所在的會議」(其他會議回首頁切換);閱讀問題融合時只列問題融合
+  const selTopic = sel ? topics.data?.find((t) => t.id === sel) : undefined
+  const selAreaObj = sel && isAreaId(sel) ? areas.data?.find((a) => a.id === sel) : undefined
+  const isSynth = selTopic?.style === 'synthesis-v2'
+  const curScope = isSynth ? '' : selAreaObj ? scopeOf(selAreaObj) : selTopic ? scopeOf(selTopic) : ''
+  const scopeTree = tree.filter((x) => x.scope === curScope)
+  const scopeKey = selAreaObj?.scope ?? selTopic?.scope ?? ''
+  const nAreas = scopeTree.reduce((n, x) => n + x.areas.filter((r) => r.a).length, 0)
+  const scopePaperHits = isSynth ? [] : paperHits.filter(({ t }) => scopeOf(t) === curScope)
+  void onCreateFusion  // 新建融合只放在首頁頁首(單一主要動作)
 
   return (
     <aside className="topics-rail" aria-label="主題清單">
       <div className="topics-rail-head">
-        <div className="topics-rail-top">
-          <h2><Books size={16} />主題整合 {areas.data && <span className="num">{areas.data.length} 大主題 · {fmt(topics.data?.length ?? 0)} 子主題</span>}</h2>
-          <button type="button" className="btn btn-primary btn-sm" onClick={onCreateFusion}>
-            <Plus size={14} />新建融合
+        <Link className="rail-back" to={isSynth ? '/fusions' : scopeKey ? `/topics?scope=${encodeURIComponent(scopeKey)}` : '/topics'}>
+          <ArrowLeft size={14} />{isSynth ? '所有問題融合' : '所有主題'}
+        </Link>
+        {onCollapse && (
+          <button type="button" className="rail-close" onClick={onCollapse} aria-expanded aria-label="收合主題清單" title="收合主題清單">
+            <SidebarSimple size={16} aria-hidden />
           </button>
+        )}
+        <div className="rail-scope">
+          <h2>{isSynth ? '問題融合' : curScope || '主題'}</h2>
+          <span className="num">{isSynth ? `${synthTopics.length} 篇` : `${nAreas} 個大主題`}</span>
         </div>
         <div className="input-icon">
           <MagnifyingGlass size={16} />
           <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)}
-            placeholder="搜尋主題或論文標題…" aria-label="搜尋主題" />
+            placeholder={isSynth ? '搜尋問題融合…' : `在 ${curScope || '這裡'} 搜尋…`} aria-label="搜尋主題" />
         </div>
       </div>
       {(topics.isLoading || areas.isLoading) && <TextSkeleton lines={8} />}
       {topics.error && <ErrorState error={topics.error} onRetry={() => topics.refetch()} />}
-      {topics.data && tree.length === 0 && paperHits.length === 0 && (
+      {topics.data && (isSynth ? synthTopics.length === 0 : scopeTree.length === 0 && scopePaperHits.length === 0) && (
         <p className="topics-none">沒有符合「{q.trim()}」的主題或論文；試試英文關鍵字或較短的詞。</p>
       )}
-      {paperHits.length > 0 && (
+      {scopePaperHits.length > 0 && (
         <div className="topics-hits">
-          <div className="topics-scope">論文 · {paperHits.length >= 30 ? '30+' : paperHits.length}</div>
-          {paperHits.map(({ p, t }) => {
+          <div className="topics-scope">論文 · {scopePaperHits.length >= 30 ? '30+' : scopePaperHits.length}</div>
+          {scopePaperHits.map(({ p, t }) => {
             const [conf, ...rest] = p.id.split(':')
             return (
               <Link key={p.id + t.id} to={paperHref(conf, rest.join(':'))} className="topics-hit" onClick={onPick}>
@@ -361,9 +405,8 @@ function Rail({ sel, onPick, onCreateFusion }: { sel?: string; onPick?: () => vo
           <div className="topics-scope">主題</div>
         </div>
       )}
-      {synthTopics.length > 0 && (
+      {isSynth && synthTopics.length > 0 && (
         <div>
-          <div className="topics-scope">問題融合（Synthesis v2）</div>
           {synthTopics.map((t) => (
             <Link key={t.id} to={topicHref(t.id)} className={`topics-item${t.id === sel ? ' on' : ''}`} onClick={onPick}
               aria-current={t.id === sel ? 'page' : undefined} title={t.question || t.summary}>
@@ -374,21 +417,20 @@ function Rail({ sel, onPick, onCreateFusion }: { sel?: string; onPick?: () => vo
           ))}
         </div>
       )}
-      {tree.map((s) => (
+      {!isSynth && scopeTree.map((s) => (
         <div key={s.scope}>
-          <div className="topics-scope">{s.scope}</div>
           {s.areas.map(({ a, ts }) => {
             if (!a) return ts.map((t) => <TopicItem key={t.id} t={t} on={t.id === sel} onPick={onPick} />)
             const isOpen = !!term || open.has(a.id)
             return (
               <div key={a.id} className="topics-area">
-                <div className={`topics-area-row${a.id === sel ? ' on' : ''}`}>
+                <div className={`topics-area-row${a.id === sel || a.id === selArea ? ' on' : ''}`}>
                   <button className="topics-caret" aria-expanded={isOpen} aria-label={isOpen ? '收合' : '展開'} onClick={() => toggle(a.id)}>
                     <CaretRight size={12} className={isOpen ? 'rot' : ''} />
                   </button>
                   <Link to={topicHref(a.id)} className="topics-area-name" title={a.summary}
                     aria-current={a.id === sel ? 'page' : undefined}
-                    onClick={() => { setOpen((x) => new Set(x).add(a.id)); onPick?.() }}>
+                    onClick={() => onPick?.()}>
                     {a.name}
                   </Link>
                   <span className="topics-item-n">{ts.length}</span>
@@ -429,35 +471,96 @@ function TopicItem({ t, on, onPick }: { t: TopicSummary; on: boolean; onPick?: (
 }
 
 /* ───────── 首頁:大主題卡片 ───────── */
-function Landing({ onCreateFusion }: { onCreateFusion: () => void }) {
+/* 主題整合首頁(依 ui-ux-pro-max 重整):
+   - 只有一個主要動作(新建問題融合),稽核降為次要;左側清單在首頁隱藏(內容與主區重複),進到主題頁才出現
+   - 搜尋放在主區最上方,同時篩選問題融合、大主題、子主題,並直接列出標題符合的論文
+   - 問題融合改成清單列(好掃讀),會議主題地圖一次看一個會議 */
+function Landing() {
   const topics = useQuery({ queryKey: ['ktopics'], queryFn: getTopics, staleTime: 60_000 })
   const areas = useQuery({ queryKey: ['kareas'], queryFn: getAreas, staleTime: 60_000 })
   const [showLint, setShowLint] = useState(false)
   const lintQ = useQuery({ queryKey: ['klint'], queryFn: getKnowledgeLint, enabled: showLint })
-  const tById = new Map((topics.data ?? []).map((t) => [t.id, t]))
-  const synthList = (topics.data ?? []).filter((t) => t.style === 'synthesis-v2')
+  const tById = useMemo(() => new Map((topics.data ?? []).map((t) => [t.id, t])), [topics.data])
   const [sp, setSp] = useSearchParams()
   const view = sp.get('view') === 'graph' ? 'graph' : 'map'
   const setView = (v: 'map' | 'graph') => setSp(v === 'graph' ? { view: 'graph' } : {}, { replace: true })
+  const [q, setQ] = useState('')
+  const term = useDeferredValue(q.trim().toLowerCase())
+  const hit = (s: string | undefined) => !term || (s ?? '').toLowerCase().includes(term)
+  const topicHit = (t: TopicSummary) => hit(t.name) || hit(t.summary) || (term.length >= 2 && t.papers.some((p) => hit(p.title)))
+
+  // 會議分頁:各會議的大主題數,依 SCOPE_ORDER 排;目前選的記在網址 ?scope=
+  const scopes = useMemo(() => {
+    const c = new Map<string, number>()
+    for (const a of areas.data ?? []) c.set(a.scope || '', (c.get(a.scope || '') ?? 0) + 1)
+    const rank = (x: string) => { const k = SCOPE_ORDER.indexOf(x); return k < 0 ? 99 : k }
+    return [...c.entries()].sort((x, y) => rank(x[0]) - rank(y[0]))
+  }, [areas.data])
+  const scope = scopes.some(([x]) => x === sp.get('scope')) ? sp.get('scope')! : scopes[0]?.[0] ?? ''
+  const setScope = (x: string) => setSp((prev) => { const n = new URLSearchParams(prev); n.set('scope', x); return n }, { replace: true })
+  // 每個大主題:符合搜尋的子主題排前面;搜尋時跨會議顯示,分頁上的數字改成符合數
+  const areaRows = useMemo(() => (areas.data ?? []).map((a) => {
+    const ts = a.topics.map((x) => tById.get(x)).filter(Boolean) as TopicSummary[]
+    const matched = term ? ts.filter(topicHit) : []
+    const show = !term || hit(a.name) || hit(a.summary) || matched.length > 0
+    return { a, ts: term ? [...matched, ...ts.filter((t) => !matched.includes(t))] : ts, matched: matched.length, show }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [areas.data, tById, term])
+  const shownIn = (x: string) => areaRows.filter((r) => r.show && (r.a.scope || '') === x)
+  const paperHits = useMemo(() => {
+    if (term.length < 2) return []
+    const out: { id: string; title: string; t: TopicSummary }[] = []
+    for (const t of topics.data ?? []) for (const p of t.papers) {
+      if (p.title.toLowerCase().includes(term) && !out.some((o) => o.id === p.id)) out.push({ ...p, t })
+      if (out.length >= 8) return out
+    }
+    return out
+  }, [topics.data, term])
+  const nTopics = (topics.data ?? []).filter((t) => t.style !== 'synthesis-v2').length
+
   return (
-    <>
-      <PageHead title="主題整合">
-        主動針對研究問題挑選筆記建立四層融合（綜合矩陣 × 論證關係 × SKOS 概念 × 待驗證假說），或瀏覽會議主題地圖。
-      </PageHead>
-      <div className="toolbar" style={{ marginBottom: 18 }}>
+    <div className="tl">
+      <AutoCrumbs />
+      <header className="tl-head">
+        <div className="tl-title">
+          <h1>主題整合</h1>
+          <p>每場會議的論文自動分群成大主題與子主題，看一個領域在做什麼、怎麼分。</p>
+          {areas.data && <div className="tl-stats">{areas.data.length} 個大主題 · {fmt(nTopics)} 個子主題</div>}
+        </div>
+        <div className="tl-actions">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setShowLint(true); lintQ.refetch() }} title="檢查 wikilink、別名、來源依據與數字">
+            <ShieldCheck size={16} />稽核
+          </button>
+        </div>
+      </header>
+
+      <div className="tl-bar">
         <div className="seg" role="tablist" aria-label="檢視方式">
           <button role="tab" aria-selected={view === 'map'} className={view === 'map' ? 'on' : ''} onClick={() => setView('map')}>主題地圖</button>
           <button role="tab" aria-selected={view === 'graph'} className={view === 'graph' ? 'on' : ''} onClick={() => setView('graph')}>關係網</button>
         </div>
-        <button type="button" className="btn btn-primary" onClick={onCreateFusion}>
-          <Plus size={16} />新建問題融合
-        </button>
-        <button type="button" className="btn btn-ghost" onClick={() => { setShowLint(true); lintQ.refetch() }}>
-          <ShieldCheck size={16} />知識庫稽核（Lint）
-        </button>
+        {view === 'map' && (
+          <label className="tl-search input-icon">
+            <MagnifyingGlass size={16} aria-hidden />
+            <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)}
+              placeholder="搜尋主題、子主題或論文標題…" aria-label="搜尋主題、子主題或論文標題" />
+          </label>
+        )}
       </div>
 
-      {view === 'graph' && <TopicGraph />}
+      {view === 'graph' && (
+        <>
+          {/* 關係網依會議分開計算 → 與主題地圖共用同一組會議分頁(?scope=) */}
+          <div className="map-scopes graph-scopes" role="tablist" aria-label="會議">
+            {scopes.map(([x, n]) => (
+              <button key={x} role="tab" aria-selected={x === scope} className={x === scope ? 'on' : ''} onClick={() => setScope(x)}>
+                {SCOPE_LABEL[x] ?? x}<span className="num">{n}</span>
+              </button>
+            ))}
+          </div>
+          <TopicGraph key={scope} scope={scope} />
+        </>
+      )}
 
       {view === 'map' && showLint && (
         <div className="panel syn-lint-panel fade-in">
@@ -490,54 +593,158 @@ function Landing({ onCreateFusion }: { onCreateFusion: () => void }) {
         </div>
       )}
 
-      {view === 'map' && synthList.length > 0 && (
-        <section style={{ marginBottom: 28 }}>
-          <h2 style={{ fontSize: 16, fontWeight: 650, marginBottom: 10 }}>問題導向融合筆記（Synthesis v2）</h2>
-          <div className="area-cards">
-            {synthList.map((t) => (
-              <Link key={t.id} to={topicHref(t.id)} className="panel topic-card area-card">
-                <div className="topic-card-head">
-                  <h3>{t.name}</h3>
-                  <span className="topics-agent">v{t.revision ?? 1}</span>
-                  <span className="num">{t.papers.length} 篇</span>
-                </div>
-                {t.question && <p className="syn-card-q">問題：{t.question}</p>}
-                {t.summary && <p>{t.summary}</p>}
-              </Link>
-            ))}
-          </div>
+      {view === 'map' && (topics.isLoading || areas.isLoading) && <TextSkeleton lines={10} />}
+      {view === 'map' && topics.data && topics.data.length === 0 && <Empty icon={<Books size={22} />} title="還沒有主題整合筆記" />}
+
+      {view === 'map' && paperHits.length > 0 && (
+        <section className="tl-sec">
+          <h2 className="tl-sec-title">符合的論文 <span className="num">{paperHits.length}{paperHits.length >= 8 ? '+' : ''}</span></h2>
+          <ul className="tl-list">
+            {paperHits.map((p) => {
+              const [c, ...rest] = p.id.split(':')
+              return (
+                <li key={p.id}>
+                  <Link className="tl-row" to={paperHref(c, rest.join(':'))}>
+                    <span className="tl-row-main"><b>{p.title}</b><span className="tl-row-sub">在「{p.t.name}」</span></span>
+                    <CaretRight size={14} className="tl-row-go" aria-hidden />
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
         </section>
       )}
 
-      {view === 'map' && topics.data && topics.data.length === 0 && <Empty icon={<Books size={22} />} title="還沒有主題整合筆記" />}
-      {view === 'map' && <div className="area-cards">
-        {areas.data?.map((a) => (
-          <Link key={a.id} to={topicHref(a.id)} className="panel topic-card area-card">
-            <div className="topic-card-head"><h3>{a.name}</h3><span className="num">{fmt(a.n_papers)} 篇</span></div>
-            {a.summary && <p>{a.summary}</p>}
-            <ul>
-              {a.topics.slice(0, 5).map((x) => tById.get(x)).filter(Boolean).map((t) => <li key={t!.id}>{t!.name}</li>)}
-              {a.topics.length > 5 && <li className="dim">…還有 {a.topics.length - 5} 個子主題</li>}
-            </ul>
-          </Link>
-        ))}
-      </div>}
-    </>
+
+      {view === 'map' && areas.data && areas.data.length > 0 && (
+        <section className="tl-sec">
+          <div className="tl-sec-head">
+            <h2 className="tl-sec-title">會議主題地圖</h2>
+            <span className="tl-sec-hint">每場會議的論文自動分群成大主題</span>
+          </div>
+          {!term && (
+            <div className="map-scopes" role="tablist" aria-label="會議">
+              {scopes.map(([x, n]) => (
+                <button key={x} role="tab" aria-selected={x === scope} className={x === scope ? 'on' : ''} onClick={() => setScope(x)}>
+                  {SCOPE_LABEL[x] ?? x}<span className="num">{n}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {(term ? scopes.map(([x]) => x) : [scope]).map((x) => {
+            const rows = shownIn(x).sort((r1, r2) => (term ? r2.matched - r1.matched : 0) || r2.a.n_papers - r1.a.n_papers)
+            if (!rows.length) return null
+            return (
+              <div key={x} className="tl-scope">
+                {term && <h3 className="tl-scope-title">{SCOPE_LABEL[x] ?? x}<span className="num">{rows.length}</span></h3>}
+                <div className="tl-grid">
+                  {rows.map(({ a, ts, matched }) => (
+                    <Link key={a.id} to={topicHref(a.id)} className="tl-card">
+                      <div className="tl-card-head">
+                        <h3>{a.name}</h3>
+                        <span className="num">{fmt(a.n_papers)} 篇</span>
+                      </div>
+                      {a.summary && <p>{a.summary}</p>}
+                      <div className="tl-card-foot">
+                        <span className="tl-card-count">{term && matched ? `${matched} 個子主題符合` : `${ts.length} 個子主題`}</span>
+                        <div className="area-chips">
+                          {ts.slice(0, 3).map((t, k) => <span key={t.id} className={term && k < matched ? 'hit' : ''}>{t.name}</span>)}
+                          {ts.length > 3 && <span className="more">+{ts.length - 3}</span>}
+                        </div>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
+          {term && areaRows.every((r) => !r.show) && paperHits.length === 0 && (
+            <Empty icon={<MagnifyingGlass size={22} />} title={`找不到「${q.trim()}」`}>換個關鍵字，或用英文論文標題搜尋。</Empty>
+          )}
+        </section>
+      )}
+    </div>
+  )
+}
+
+/* ───────── 問題融合列表(/fusions) ───────── */
+/* 針對一個研究問題、挑幾篇論文做的四層深度融合;和自動分群的主題地圖是不同的東西,所以獨立一區 */
+function FusionList({ onCreate }: { onCreate: () => void }) {
+  const topics = useQuery({ queryKey: ['ktopics'], queryFn: getTopics, staleTime: 60_000 })
+  const [q, setQ] = useState('')
+  const term = useDeferredValue(q.trim().toLowerCase())
+  const hit = (x?: string) => !term || (x ?? '').toLowerCase().includes(term)
+  const list = (topics.data ?? []).filter((t) => t.style === 'synthesis-v2')
+  const shown = list.filter((t) => hit(t.name) || hit(t.question) || hit(t.summary))
+  return (
+    <div className="tl">
+      <header className="tl-head">
+        <div className="tl-title">
+          <h1>問題融合</h1>
+          <p>先寫下一個研究問題、挑幾篇相關論文，系統把它們的筆記拆成主張、比對一致與衝突，整理成回答這個問題的筆記。</p>
+          {topics.data && <div className="tl-stats">{list.length} 篇問題融合</div>}
+        </div>
+        <div className="tl-actions">
+          <button type="button" className="btn btn-primary" onClick={onCreate}><Plus size={16} />新建問題融合</button>
+        </div>
+      </header>
+      {list.length > 3 && (
+        <div className="tl-bar">
+          <label className="tl-search input-icon">
+            <MagnifyingGlass size={16} aria-hidden />
+            <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)}
+              placeholder="搜尋問題或標題…" aria-label="搜尋問題融合" />
+          </label>
+        </div>
+      )}
+      {topics.isLoading && <TextSkeleton lines={8} />}
+      {topics.error && <ErrorState error={topics.error} onRetry={() => topics.refetch()} />}
+      {topics.data && list.length === 0 && (
+        <Empty icon={<Books size={22} />} title="還沒有問題融合">按右上角「新建問題融合」，輸入研究問題並挑選至少 2 篇論文。</Empty>
+      )}
+      {topics.data && list.length > 0 && shown.length === 0 && <p className="topics-none">沒有符合「{q.trim()}」的問題融合。</p>}
+      {shown.length > 0 && (
+        <ul className="tl-list">
+          {shown.map((t) => (
+            <li key={t.id}>
+              <Link className="tl-row" to={topicHref(t.id)}>
+                <span className="tl-row-main">
+                  <b>{t.name}</b>
+                  {t.question && <span className="tl-row-sub">{t.question}</span>}
+                </span>
+                <span className="tl-row-meta">{t.papers.length} 篇<span className="tl-ver">v{t.revision ?? 1}</span></span>
+                <CaretRight size={14} className="tl-row-go" aria-hidden />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
 export default function TopicsPage() {
   const { tid } = useParams()
+  const { pathname } = useLocation()
+  // /fusions:問題融合獨立一區(列表與融合頁);舊網址 /topics/fusion:* 轉到新位置
+  const isFusionArea = pathname.startsWith('/fusions')
   const [sp] = useSearchParams()
   // 「關係網」分頁本身就能導覽所有主題,收起左側清單,把寬度留給圖
   const graphView = !tid && sp.get('view') === 'graph'
   const [builderOpen, setBuilderOpen] = useState(false)
   const [augmentTarget, setAugmentTarget] = useState<{ id: string; name: string; question: string; paperIds: string[] } | undefined>(undefined)
-  const [railCollapsed, setRailCollapsed] = useState(() => Boolean(tid?.startsWith('fusion:')))
+  // 左側主題清單預設收起(把寬度留給閱讀),按「主題清單」展開;選擇記在 localStorage。
+  // 問題融合頁一律先收起(它有自己的寬版脈絡圖與切換按鈕)
+  const railPref = () => { try { return localStorage.getItem(RAIL_KEY) === 'open' } catch { return false } }
+  const [railCollapsed, setRailCollapsed] = useState(() => tid?.startsWith('fusion:') || !railPref())
 
   useEffect(() => {
-    setRailCollapsed(Boolean(tid?.startsWith('fusion:')))
+    setRailCollapsed(Boolean(tid?.startsWith('fusion:')) || !railPref())
   }, [tid])
+  const toggleRail = () => setRailCollapsed((c) => {
+    if (!tid?.startsWith('fusion:')) { try { localStorage.setItem(RAIL_KEY, c ? 'open' : 'closed') } catch { /* 無痕模式 */ } }
+    return !c
+  })
 
   const openCreate = () => {
     setAugmentTarget(undefined)
@@ -553,12 +760,21 @@ export default function TopicsPage() {
     setBuilderOpen(true)
   }
 
+  if (tid?.startsWith('fusion:') && !isFusionArea) return <Navigate to={topicHref(tid)} replace />
+  if (tid && !tid.startsWith('fusion:') && isFusionArea) return <Navigate to={topicHref(tid)} replace />
+
   return (
-    <div className={`topics-layout${tid ? ' has-sel' : ''}${(railCollapsed && tid) || graphView ? ' rail-collapsed' : ''}`}>
-      {!(railCollapsed && tid) && !graphView && <Rail sel={tid} onCreateFusion={openCreate} />}
+    <div className={`topics-layout${tid ? ' has-sel' : ''}${!tid || railCollapsed ? ' rail-collapsed' : ''}${graphView ? ' is-graph' : !tid ? ' is-landing' : ''}${tid?.startsWith('fusion:') ? ' is-fusion' : ''}`}>
+      {/* 首頁(主題地圖 / 關係網)本身就是完整導覽,左側清單只在進到主題頁時出現 */}
+      {tid && !railCollapsed && <Rail sel={tid} onCreateFusion={openCreate} onCollapse={toggleRail} />}
       <div className="topics-main">
         {tid ? (
           <>
+            {railCollapsed && !tid.startsWith('fusion:') && (
+              <button type="button" className="rail-open" onClick={toggleRail} aria-expanded={false} aria-label="展開主題清單">
+                <SidebarSimple size={16} aria-hidden />主題清單
+              </button>
+            )}
             <Link className="back topics-back" to="/topics"><ArrowLeft size={16} />所有主題</Link>
             {isAreaId(tid) ? (
               <AreaReader key={tid} aid={tid} />
@@ -568,11 +784,11 @@ export default function TopicsPage() {
                 tid={tid}
                 onAugment={openAugment}
                 railCollapsed={railCollapsed}
-                onToggleRail={() => setRailCollapsed((c) => !c)}
+                onToggleRail={toggleRail}
               />
             )}
           </>
-        ) : <Landing onCreateFusion={openCreate} />}
+        ) : isFusionArea ? <FusionList onCreate={openCreate} /> : <Landing />}
       </div>
       <FusionBuilder
         open={builderOpen}

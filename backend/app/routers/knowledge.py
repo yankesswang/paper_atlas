@@ -1,6 +1,6 @@
 """知識網 API:paper_edges(已驗證關係)+ topics(主題整合筆記)。
 
-  GET /api/knowledge/graph            節點(有 v2 筆記的論文 + 主題 + 可選的無筆記論文)與邊
+  GET /api/knowledge/graph            節點(有筆記的論文 + 主題 + 可選的無筆記論文)與邊
   GET /api/knowledge/paper/{conf}/{id} 單篇論文的所有關係(雙向)與所屬主題
   GET /api/knowledge/topics           主題清單(子主題;帶所屬大主題 area)
   GET /api/knowledge/topic/{tid}      子主題整合筆記全文 + 每篇論文 TL;DR 卡片(依方法路線分組)
@@ -37,6 +37,8 @@ def _stem(note_path: str) -> str:
 
 def _folder(note_path: str) -> str:
     parts = note_path.removeprefix("vault:").split("/")
+    if parts[0] == "00_頂會自動筆記" and len(parts) > 2:
+        return parts[1]
     return parts[0] if len(parts) > 1 else ""
 
 
@@ -58,36 +60,285 @@ def _edge_out(e: dict) -> dict:
 
 
 @router.get("/graph")
-def graph(include_ext: bool = True, include_candidate: bool = False) -> dict:
+def graph(
+    include_ext: bool = True,
+    include_candidate: bool = False,
+    scope: str | None = None,
+    venue: str | None = None,
+    q: str | None = None,
+    max_nodes: int = Query(500, ge=0, le=5000),
+) -> dict:
     db = get_db()
-    noted = {p["_id"]: p for p in db.papers.find({"note_version": "v2"},
-                                                   {"title": 1, "title_zh": 1, "venue": 1, "type": 1, "note_path": 1})}
-    q = {"status": {"$in": ["accepted", "candidate"]} if include_candidate else "accepted"}
-    edges = [e for e in db.paper_edges.find(q)
+    all_noted = {p["_id"]: p for p in db.papers.find({"note_path": {"$nin": [None, ""]}},
+                                                       {"title": 1, "title_zh": 1, "venue": 1, "type": 1, "note_path": 1})}
+    venue_cnt: dict[str, int] = {}
+    for p in all_noted.values():
+        v = p.get("venue")
+        if v:
+            venue_cnt[v] = venue_cnt.get(v, 0) + 1
+    venues = [v for v, _ in sorted(venue_cnt.items(), key=lambda x: -x[1])]
+    noted = {pid: p for pid, p in all_noted.items() if p.get("venue") == venue} if venue else all_noted
+
+    eq = {"status": {"$in": ["accepted", "candidate"]} if include_candidate else "accepted"}
+    edges = [e for e in db.paper_edges.find(eq)
              if e["source_paper_id"] in noted or e["target_paper_id"] in noted]
     if not include_ext:
         edges = [e for e in edges if e["source_paper_id"] in noted and e["target_paper_id"] in noted]
     ext_ids = {x for e in edges for x in (e["source_paper_id"], e["target_paper_id"])} - set(noted)
-    ext = {p["_id"]: p for p in db.papers.find({"_id": {"$in": list(ext_ids)}}, {"title": 1, "title_zh": 1, "venue": 1, "type": 1})}
-    topics = list(db.topics.find({}, {"md": 0}))
+    ext = ({p["_id"]: p for p in db.papers.find({"_id": {"$in": list(ext_ids)}},
+                                                {"title": 1, "title_zh": 1, "venue": 1, "type": 1})}
+           if ext_ids else {})
+    if scope is None:
+        scope = "all" if db.topics.count_documents({"scope": "all"}, limit=1) else None
+    tq = {"scope": scope} if scope else {}
+    topics = list(db.topics.find(tq, {"md": 0, "cards": 0, "digests": 0}))
+
+    total_notes, total_edges, total_ext = len(noted), len(edges), len(ext_ids)
+    kw = (q or "").strip().lower()
+    if kw:
+        matched: set[str] = set()
+        for pid, p in (*noted.items(), *ext.items()):
+            if kw in f"{p.get('title', '')} {p.get('title_zh') or ''}".lower():
+                matched.add(pid)
+        for t in topics:
+            hay = f"{t.get('name', '')} {t.get('summary', '')} {' '.join(t.get('keywords') or [])}".lower()
+            if kw in hay:
+                matched.update(pid for pid in t.get("papers", []) if pid in noted or pid in ext)
+        keep_ids = set(matched)
+        for e in edges:
+            s, tg = e["source_paper_id"], e["target_paper_id"]
+            if s in matched:
+                keep_ids.add(tg)
+            if tg in matched:
+                keep_ids.add(s)
+        edges = [e for e in edges if e["source_paper_id"] in keep_ids and e["target_paper_id"] in keep_ids]
+        cap = max(max_nodes, 800) if max_nodes else 0
+        if cap and len(keep_ids) > cap:
+            deg: dict[str, int] = {}
+            for e in edges:
+                deg[e["source_paper_id"]] = deg.get(e["source_paper_id"], 0) + 1
+                deg[e["target_paper_id"]] = deg.get(e["target_paper_id"], 0) + 1
+            keep_ids = set(sorted(keep_ids, key=lambda pid: (pid not in matched, -(deg.get(pid, 0)), pid))[:cap])
+            edges = [e for e in edges if e["source_paper_id"] in keep_ids and e["target_paper_id"] in keep_ids]
+    elif max_nodes > 0:
+        deg = {}
+        for e in edges:
+            deg[e["source_paper_id"]] = deg.get(e["source_paper_id"], 0) + 1
+            deg[e["target_paper_id"]] = deg.get(e["target_paper_id"], 0) + 1
+        keep_ids = set(sorted(deg, key=lambda pid: (-(deg[pid]), pid not in noted, pid))[:max_nodes])
+        edges = [e for e in edges if e["source_paper_id"] in keep_ids and e["target_paper_id"] in keep_ids]
+    else:
+        keep_ids = set(noted) | set(ext)
+
+    kept_topics = [t for t in topics if any(pid in keep_ids for pid in t.get("papers", []))]
     topic_of: dict[str, list[str]] = {}
-    for t in topics:
+    for t in kept_topics:
         for pid in t["papers"]:
-            topic_of.setdefault(pid, []).append(t["_id"])
+            if pid in keep_ids:
+                topic_of.setdefault(pid, []).append(t["_id"])
     nodes = []
+    shown_notes = 0
     for pid, p in noted.items():
+        if pid not in keep_ids:
+            continue
+        shown_notes += 1
         c, i = _split(pid)
         nodes.append({"id": pid, "kind": "note", "conf": c, "pid": i, "title": p["title"], "title_zh": p.get("title_zh") or "", "venue": p.get("venue"),
                       "folder": _folder(p.get("note_path", "")), "topics": topic_of.get(pid, [])})
     for pid, p in ext.items():
+        if pid not in keep_ids:
+            continue
         c, i = _split(pid)
         nodes.append({"id": pid, "kind": "ext", "conf": c, "pid": i, "title": p["title"], "title_zh": p.get("title_zh") or "", "venue": p.get("venue"),
                       "folder": "", "topics": []})
-    for t in topics:
+    for t in kept_topics:
         nodes.append({"id": t["_id"], "kind": "topic", "title": t["name"], "summary": t.get("summary", ""),
-                      "papers": t["papers"]})
-    return {"nodes": nodes, "edges": [_edge_out(e) for e in edges],
-            "counts": {"notes": len(noted), "ext": len(ext), "topics": len(topics), "edges": len(edges)}}
+                      "scope": t.get("scope", ""), "keywords": t.get("keywords") or [],
+                      "papers": [pid for pid in t["papers"] if pid in keep_ids]})
+    return {"nodes": nodes, "edges": [_edge_out(e) for e in edges], "venues": venues,
+            "counts": {"notes": total_notes, "ext": total_ext, "topics": len(topics), "edges": total_edges,
+                       "shown_notes": shown_notes, "shown_edges": len(edges)}}
+
+
+_REL_RANK = {
+    "contradicts": 0,
+    "builds_on": 1,
+    "same_problem_diff_method": 2,
+    "applies": 3,
+    "complementary": 4,
+}
+
+
+def _paper_brief(pid: str, m: dict | None) -> dict:
+    c, i = _split(pid)
+    m = m or {}
+    return {
+        "id": pid, "conf": c, "pid": i,
+        "title": m.get("title", pid), "title_zh": m.get("title_zh") or "",
+        "venue": m.get("venue") or "",
+        "category": m.get("category") or "",
+        "subcategory": m.get("subcategory") or "",
+        "has_note": bool(m.get("note_path")),
+    }
+
+
+@router.get("/edges")
+def list_edges(
+    relation: str | None = None,
+    category: str | None = None,
+    subcategory: str | None = None,
+    q: str | None = None,
+    venue: str | None = None,
+    cross_venue: bool = False,
+    include_ext: bool = False,
+    sort: Literal["priority", "confidence", "recent"] = "priority",
+    offset: int = Query(0, ge=0),
+    limit: int = Query(24, ge=1, le=100),
+) -> dict:
+    db = get_db()
+    noted = {p["_id"]: p for p in db.papers.find(
+        {"note_path": {"$nin": [None, ""]}},
+        {"title": 1, "title_zh": 1, "venue": 1, "note_path": 1, "category": 1, "subcategory": 1},
+    )}
+    venue_cnt: dict[str, int] = {}
+    for p in noted.values():
+        v = p.get("venue")
+        if v:
+            venue_cnt[v] = venue_cnt.get(v, 0) + 1
+    venues = [v for v, _ in sorted(venue_cnt.items(), key=lambda x: -x[1])]
+
+    edges = list(db.paper_edges.find(
+        {"status": "accepted"},
+        {"source_paper_id": 1, "target_paper_id": 1, "relation": 1, "status": 1,
+         "confidence": 1, "insight": 1, "conditions": 1, "created_at": 1,
+         "evidence_a": 1, "evidence_b": 1},
+    ))
+    if include_ext:
+        edges = [e for e in edges if e["source_paper_id"] in noted or e["target_paper_id"] in noted]
+    else:
+        edges = [e for e in edges if e["source_paper_id"] in noted and e["target_paper_id"] in noted]
+
+    ext_ids = ({x for e in edges for x in (e["source_paper_id"], e["target_paper_id"])} - set(noted)) if include_ext else set()
+    ext = ({p["_id"]: p for p in db.papers.find(
+        {"_id": {"$in": list(ext_ids)}}, {"title": 1, "title_zh": 1, "venue": 1, "category": 1, "subcategory": 1},
+    )} if ext_ids else {})
+    meta = {**noted, **ext}
+
+    if venue:
+        edges = [e for e in edges
+                 if (meta.get(e["source_paper_id"]) or {}).get("venue") == venue
+                 or (meta.get(e["target_paper_id"]) or {}).get("venue") == venue]
+    if cross_venue:
+        filtered = []
+        for e in edges:
+            va = (meta.get(e["source_paper_id"]) or {}).get("venue") or ""
+            vb = (meta.get(e["target_paper_id"]) or {}).get("venue") or ""
+            if va and vb and va != vb:
+                filtered.append(e)
+        edges = filtered
+
+    kw = (q or "").strip().lower()
+    if kw:
+        matched_edges = []
+        for e in edges:
+            ma = meta.get(e["source_paper_id"]) or {}
+            mb = meta.get(e["target_paper_id"]) or {}
+            hay = " ".join((
+                ma.get("title", ""), ma.get("title_zh") or "",
+                mb.get("title", ""), mb.get("title_zh") or "",
+                e.get("insight") or "", " ".join(e.get("conditions") or []),
+            )).lower()
+            if kw in hay:
+                matched_edges.append(e)
+        edges = matched_edges
+
+    cat_cnt: dict[str, int] = {}
+    for e in edges:
+        if relation and e.get("relation") != relation:
+            continue
+        ca = (meta.get(e["source_paper_id"]) or {}).get("category") or ""
+        cb = (meta.get(e["target_paper_id"]) or {}).get("category") or ""
+        for cv in ({ca, cb} - {""}):
+            cat_cnt[cv] = cat_cnt.get(cv, 0) + 1
+    categories = [{"name": k, "count": v} for k, v in sorted(cat_cnt.items(), key=lambda x: (-x[1], x[0]))]
+
+    if category:
+        edges = [e for e in edges
+                 if (meta.get(e["source_paper_id"]) or {}).get("category") == category
+                 or (meta.get(e["target_paper_id"]) or {}).get("category") == category]
+
+    sub_cnt: dict[str, int] = {}
+    if category:
+        for e in edges:
+            if relation and e.get("relation") != relation:
+                continue
+            seen_sub: set[str] = set()
+            for pid in (e["source_paper_id"], e["target_paper_id"]):
+                mp = meta.get(pid) or {}
+                if mp.get("category") == category and mp.get("subcategory"):
+                    seen_sub.add(mp["subcategory"])
+            for sv in seen_sub:
+                sub_cnt[sv] = sub_cnt.get(sv, 0) + 1
+    subcategories = [{"name": k, "count": v} for k, v in sorted(sub_cnt.items(), key=lambda x: (-x[1], x[0]))]
+
+    if subcategory:
+        def _match_sub(pid: str) -> bool:
+            mp = meta.get(pid) or {}
+            return mp.get("subcategory") == subcategory and (not category or mp.get("category") == category)
+        edges = [e for e in edges if _match_sub(e["source_paper_id"]) or _match_sub(e["target_paper_id"])]
+
+    rel_counts: dict[str, int] = {k: 0 for k in _REL_RANK}
+    deg: dict[str, int] = {}
+    deg_contra: dict[str, int] = {}
+    deg_build: dict[str, int] = {}
+    for e in edges:
+        r = e.get("relation") or ""
+        if r in rel_counts:
+            rel_counts[r] += 1
+        for pid in (e["source_paper_id"], e["target_paper_id"]):
+            if pid in noted:
+                deg[pid] = deg.get(pid, 0) + 1
+                if r == "contradicts":
+                    deg_contra[pid] = deg_contra.get(pid, 0) + 1
+                elif r == "builds_on":
+                    deg_build[pid] = deg_build.get(pid, 0) + 1
+
+    hubs = []
+    if offset == 0 and deg:
+        top_pids = sorted(deg, key=lambda pid: (-deg_contra.get(pid, 0), -deg_build.get(pid, 0), -deg[pid], pid))[:12]
+        hubs = [{**_paper_brief(pid, noted[pid]), "degree": deg[pid],
+                 "contradicts": deg_contra.get(pid, 0), "builds_on": deg_build.get(pid, 0)}
+                for pid in top_pids]
+
+    all_count = len(edges)
+    if relation:
+        edges = [e for e in edges if e.get("relation") == relation]
+
+    if sort == "confidence":
+        edges.sort(key=lambda e: (-(e.get("confidence") or 0.0), _REL_RANK.get(e.get("relation", ""), 9), e["source_paper_id"]))
+    elif sort == "recent":
+        edges.sort(key=lambda e: (str(e.get("created_at") or ""), e.get("confidence") or 0.0), reverse=True)
+    else:
+        edges.sort(key=lambda e: (_REL_RANK.get(e.get("relation", ""), 9), -(e.get("confidence") or 0.0), e["source_paper_id"]))
+
+    page = edges[offset:offset + limit]
+    items = [
+        {**_edge_out(e),
+         "paper_a": _paper_brief(e["source_paper_id"], meta.get(e["source_paper_id"])),
+         "paper_b": _paper_brief(e["target_paper_id"], meta.get(e["target_paper_id"]))}
+        for e in page
+    ]
+    scope = "all" if db.topics.count_documents({"scope": "all"}, limit=1) else None
+    topics_count = db.topics.count_documents({"scope": scope} if scope else {})
+    return {
+        "items": items,
+        "total": len(edges),
+        "counts": {"notes": len(noted), "topics": topics_count, "all": all_count, **rel_counts},
+        "venues": venues,
+        "categories": categories,
+        "subcategories": subcategories,
+        "hubs": hubs,
+    }
 
 
 @router.get("/paper/{conf}/{pid}")
@@ -97,7 +348,7 @@ def paper_links(conf: str, pid: str) -> dict:
     edges = list(db.paper_edges.find({"status": "accepted", "$or": [{"source_paper_id": me},
                                                                      {"target_paper_id": me}]}))
     others = {e["target_paper_id"] if e["source_paper_id"] == me else e["source_paper_id"] for e in edges}
-    meta = {p["_id"]: p for p in db.papers.find({"_id": {"$in": list(others)}},
+    meta = {p["_id"]: p for p in db.papers.find({"_id": {"$in": list(others | {me})}},
                                                   {"title": 1, "title_zh": 1, "venue": 1, "note_path": 1})}
     out = []
     for e in edges:
@@ -110,7 +361,7 @@ def paper_links(conf: str, pid: str) -> dict:
     out.sort(key=lambda x: (not x["other"]["has_note"], -(x["confidence"] or 0)))
     topics = [{"id": t["_id"], "name": t["name"], "summary": t.get("summary", "")}
               for t in db.topics.find({"papers": me}, {"md": 0})]
-    return {"edges": out, "topics": topics}
+    return {"paper": _paper_brief(me, meta.get(me)), "edges": out, "topics": topics}
 
 
 @router.get("/topics")
@@ -120,6 +371,7 @@ def topics() -> list[dict]:
     titles = {p["_id"]: p.get("title_zh") or p["title"] for p in db.papers.find(
         {"_id": {"$in": [x for t in ts for x in t.get("papers", [])]}}, {"title": 1, "title_zh": 1})}
     return [{"id": t["_id"], "name": t["name"], "summary": t.get("summary", ""), "scope": t.get("scope", ""),
+             "keywords": t.get("keywords") or [],
              "area": t.get("area"), "style": t.get("style", ""),
              "question": t.get("question", ""), "revision": t.get("revision", 1),
              "concept_count": len(t.get("concept_slugs") or []),
@@ -263,6 +515,7 @@ def topic(tid: str) -> dict:
     routes = _routes(t["md"], stem_of) if t.get("style") in ("read", "agent") else []
     _fill_routes(db, routes, t["papers"])
     out = {"id": t["_id"], "name": t["name"], "summary": t.get("summary", ""), "scope": t.get("scope", ""),
+           "keywords": t.get("keywords") or [],
            "papers": papers, "edges": n_edges, "md": t["md"], "updated_at": t.get("updated_at"),
            "area": {"id": area["_id"], "name": area["name"]} if area else None,
            "cards": t.get("cards") or {}, "digests": t.get("digests") or {}, "routes": routes,

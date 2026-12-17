@@ -54,6 +54,7 @@ RELATE_SYS = """判斷概念 A 與概念 B 的關係。給兩個概念的名稱�
 
 def chat(api, model, system, user, mt=1200):
     body = json.dumps({"model": model, "temperature": 0.0, "max_tokens": mt,
+                       "reasoning_effort": "off",
                        "messages": [{"role": "system", "content": system},
                                     {"role": "user", "content": user}]}).encode()
     req = Request(f"{api}/chat/completions", data=body,
@@ -82,7 +83,7 @@ def load():
     meta = db.load_meta()
     tree = db.load_blob("taxonomy")["tree"]
     ins = {}
-    for conf in ["ICML2026", "NeurIPS2025", "ICLR2026", "CVPR2026"]:
+    for conf in ["ICML2026", "NeurIPS2025", "NeurIPS2026", "ICLR2026", "CVPR2026", "EMNLP2026"]:
         p = Path.home() / f"Documents/{conf}/raw/insights.jsonl"
         if p.exists():
             for line in p.open():

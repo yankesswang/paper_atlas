@@ -39,13 +39,34 @@ function bullets(body: string): { lead: string; rest: string }[] {
 
 const countItems = (body: string) => bullets(body).length
 
+/* 重點句子裡夾的 [[子主題]] 連結會被畫成膠囊,把句子切得斷斷續續 →
+   括號裡只有連結的那組整組拿掉、句中其他連結換成純文字名稱,所有連結移到句子下方的「相關子主題」列 */
+function splitLinks(md: string): { text: string; links: string[] } {
+  const links: string[] = []
+  const add = (l: string) => { if (!links.includes(l)) links.push(l) }
+  let text = md.replace(/\s*[（(]\s*((?:\[\[[^\]]+\]\][\s、,，;；與和及]*)+)[)）]/g, (_m, inner: string) => {
+    (inner.match(/\[\[[^\]]+\]\]/g) ?? []).forEach(add)
+    return ''
+  })
+  // 緊接在句號 / 分號前(或句尾)的一串連結 = 引用,整串移到下方
+  text = text.replace(/\s*(?:\[\[[^\]]+\]\][\s、,，與和及]*)+(?=[。；;．]|$)/g, (m) => {
+    (m.match(/\[\[[^\]]+\]\]/g) ?? []).forEach(add)
+    return ''
+  })
+  text = text.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (m, target: string, label?: string) => {
+    add(m)
+    return label ?? target.split('/').pop()!
+  })
+  return { text: text.replace(/\s+([。，、；])/g, '$1').trim(), links }
+}
+
 const KEY_SECTIONS = ['主要發現', '跨子主題的趨勢', '共同發現']
 const OPEN_SECTIONS = ['從哪讀起', '入門路徑', '可驗證的下一步']
 const SKIP = ['子主題地圖']  // 大主題頁已用卡片呈現
 
 const slug = (i: number) => `dg-${i}`
 
-function Toc({ items }: { items: { id: string; label: string }[] }) {
+export function Toc({ items }: { items: { id: string; label: string }[] }) {
   const [on, setOn] = useState(items[0]?.id)
   useEffect(() => {
     const els = items.map((x) => document.getElementById(x.id)).filter(Boolean) as HTMLElement[]
@@ -84,10 +105,12 @@ function Fold({ id, title, n, open, children }: { id: string; title: string; n: 
 
 type Props = {
   md: string; children?: ReactNode
+  /** 子主題頁的「總覽」:一句話已在頁首、方法路線另有分頁 → 不重複顯示 */
+  omit?: ('lead' | 'routes' | 'findings')[]
   papers?: TopicPaper[]; cards?: Record<string, string>; digests?: Record<string, PaperDigest>
 }
 
-export default function TopicDigest({ md, children, papers, cards, digests }: Props) {
+export default function TopicDigest({ md, children, omit = [], papers, cards, digests }: Props) {
   const byStem = new Map((papers ?? []).filter((p) => p.stem).map((p) => [p.stem, p]))
   // 路線清單的一行「- [[stem|名]]:說明」→ 可在原地展開精讀的列;對不到論文的行仍以 markdown 顯示
   const routeRows = (list: string) => list.split('\n').filter((l) => l.trim()).map((ln, i) => {
@@ -100,10 +123,15 @@ export default function TopicDigest({ md, children, papers, cards, digests }: Pr
   if (!secs.some((s) => s.title === '一句話')) {
     return <div className="dg-plain"><ObsidianNote src={md} /></div>  // 舊版筆記
   }
-  const lead = secs.find((s) => s.title === '一句話')
+  const leadSec = secs.find((s) => s.title === '一句話')
   const key = secs.find((s) => KEY_SECTIONS.includes(s.title))
-  const routes = secs.find((s) => s.title === '方法路線')
-  const rest = secs.filter((s) => s !== lead && s !== key && s !== routes)
+  const routesSec = secs.find((s) => s.title === '方法路線')
+  // 「依發現」分頁已逐條呈現核心問題 / 分歧 / 洞見 / 未解問題 → 總覽只留其餘章節
+  const FINDING_SEC = /核心問題|分歧|矛盾|洞見|尚未解決|未解|一致|共識/
+  const rest = secs.filter((s) => s !== leadSec && s !== key && s !== routesSec
+    && !(omit.includes('findings') && FINDING_SEC.test(s.title)))
+  const lead = omit.includes('lead') ? undefined : leadSec
+  const routes = omit.includes('routes') ? undefined : routesSec
   const toc = [
     ...(key ? [{ id: 'dg-key', label: '重點' }] : []),
     ...(children ? [{ id: 'dg-children', label: '子主題' }] : []),
@@ -131,10 +159,21 @@ export default function TopicDigest({ md, children, papers, cards, digests }: Pr
               {bullets(key.body).map((b, i) => (
                 <li key={i} className="dg-key">
                   <span className="dg-key-n" aria-hidden>{i + 1}</span>
-                  <div>
-                    {b.lead && <div className="dg-key-t">{b.lead}</div>}
-                    <ObsidianNote src={b.rest} />
-                  </div>
+                  {(() => {
+                    const { text, links } = splitLinks(b.rest)
+                    return (
+                      <div>
+                        {b.lead && <div className="dg-key-t">{b.lead}</div>}
+                        <div className="dg-key-body"><ObsidianNote src={text} /></div>
+                        {links.length > 0 && (
+                          <div className="dg-key-links">
+                            <span className="dg-key-links-h">相關子主題</span>
+                            {links.map((l, j) => <ObsidianNote key={j} src={l} />)}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })()}
                 </li>
               ))}
             </ol>
@@ -165,7 +204,7 @@ export default function TopicDigest({ md, children, papers, cards, digests }: Pr
             <h2>延伸細節</h2>
             {rest.map((s, i) => (
               <Fold key={s.title} id={slug(i)} title={s.title} n={countItems(s.body)} open={OPEN_SECTIONS.includes(s.title)}>
-                <ObsidianNote src={s.body} />
+                <ObsidianNote src={s.body.replace(/\*\*(\[\[[^\]]+\]\])\*\*/g, '$1')} />
               </Fold>
             ))}
           </section>

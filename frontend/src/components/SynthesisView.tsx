@@ -7,6 +7,7 @@ import {
 import { appendTopicNote, patchHypothesis, type TopicDetail } from '../api/client'
 import type { HypothesisStatus, RelationKind, SynthesisHypothesis, SynthesisRelation } from '../types'
 import ObsidianNote from './ObsidianNote'
+import Crumbs from './Crumbs'
 import PeelDrawer, { type DrillFrame } from './PeelDrawer'
 import SynthesisMap from './SynthesisMap'
 
@@ -245,6 +246,10 @@ export default function SynthesisView({
     <div className="syn-workspace">
       <article className="topic-read fade-in">
         <header className="topic-read-head syn-head">
+          <Crumbs items={[
+            { label: '問題融合', to: '/fusions' },
+            { label: data.name },
+          ]} />
           <div className="syn-head-top">
             <div className="syn-head-left">
               {onToggleRail && (

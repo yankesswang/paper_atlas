@@ -1,0 +1,163 @@
+/* 研究地圖：語意分區 + 篩選高亮 + 點擊預覽側欄 */
+
+.mwrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .mwrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.mcanvas {
+  height: calc(100dvh - 250px);
+  min-height: 460px;
+  padding: 4px;
+  position: relative;
+}
+
+.mstat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: var(--txt-3);
+}
+
+.mside {
+  width: 350px;
+  max-height: calc(100dvh - 250px);
+  overflow: auto;
+  padding: 16px 18px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+@media (max-width: 960px) {
+  .mside {
+    width: auto;
+    max-height: none;
+  }
+}
+
+.mside-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  color: var(--txt-3);
+  background: none;
+  border: none;
+  padding: 4px;
+  cursor: pointer;
+}
+
+.mside-close:hover {
+  color: var(--txt);
+}
+
+.mside-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-right: 24px;
+  font-size: 11.5px;
+}
+
+.mside-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--txt-2);
+  border: 1px solid var(--line);
+}
+
+.mside-badge.note {
+  background: var(--acc-soft);
+  color: var(--acc);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.mside h3 {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.45;
+  margin: 0;
+  color: var(--txt);
+}
+
+.mside-sub {
+  font-size: 12.5px;
+  color: var(--txt-3);
+  line-height: 1.4;
+  margin: 0;
+}
+
+.mside-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.mside-near {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mside-near h4 {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--txt-3);
+  margin: 0 0 2px;
+}
+
+.mside-nb {
+  text-align: left;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mside-nb:hover {
+  border-color: var(--acc);
+}
+
+.mside-nb-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--txt);
+  line-height: 1.35;
+}
+
+.mside-nb-meta {
+  font-size: 11px;
+  color: var(--txt-3);
+}
+
+.mhi-badge {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--acc-soft);
+  color: var(--acc);
+}

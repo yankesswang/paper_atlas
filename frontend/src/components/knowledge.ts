@@ -1,6 +1,6 @@
 // 關係類型 → 中文標籤 / 顏色索引(對應 useChartTokens().cat)
 export const REL_LABEL: Record<string, string> = {
-  builds_on: '延伸自', same_problem_diff_method: '同問題不同方法', contradicts: '結論相左',
+  builds_on: '延伸自', same_problem_diff_method: '不同解法', contradicts: '結論相左',
   complementary: '互補', applies: '應用了',
 }
 export const REL_LABEL_INV: Record<string, string> = { builds_on: '被延伸於', applies: '被應用於' }

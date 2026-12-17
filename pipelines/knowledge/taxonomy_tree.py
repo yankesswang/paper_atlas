@@ -38,6 +38,7 @@ NAME_SYS += TERM_RULE
 
 def chat(api: str, model: str, user: str) -> str:
     body = json.dumps({"model": model, "temperature": 0.0, "max_tokens": 900,
+                       "reasoning_effort": "off",
                        "messages": [{"role": "system", "content": NAME_SYS},
                                     {"role": "user", "content": user}]}).encode()
     req = Request(f"{api}/chat/completions", data=body,

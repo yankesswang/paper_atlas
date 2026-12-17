@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Lightbulb, MagnifyingGlass, PencilSimple, Plus, Prohibit, Tag, Warning, X } from '@phosphor-icons/react'
 import {
@@ -8,6 +8,7 @@ import {
 import { paperHref } from '../components/PaperCard'
 import { parseScopeBoundary, splitStepLabel, toBullets } from '../components/textBullets'
 import { Empty, ErrorState, PageHead, TextSkeleton, fmt } from '../components/ui'
+import Crumbs from '../components/Crumbs'
 import type { ConceptPageDetail, ConceptSummary } from '../types'
 
 const STEP = 40
@@ -346,9 +347,11 @@ export default function ConceptsPage() {
   const [limit, setLimit] = useState(STEP)
   const term = useDeferredValue(filter.trim().toLowerCase())
 
+  // 換概念、或點麵包屑「概念整合」(同網址也會產生新的 location.key)→ 回到概念分頁
+  const loc = useLocation()
   useEffect(() => {
-    if (slug) setMode('authority')
-  }, [slug])
+    setMode('authority')
+  }, [slug, loc.key])
 
   const authQ = useQuery({
     queryKey: ['concept-pages', term],
@@ -365,6 +368,20 @@ export default function ConceptsPage() {
   })
 
   const activeSlug = slug || authQ.data?.items[0]?.slug || ''
+  // 麵包屑要用到概念名稱與「更廣的概念」→ 與右側詳情共用同一份快取,不會多打一次 API
+  const activeQ = useQuery({
+    queryKey: ['concept-page', activeSlug],
+    queryFn: () => getConceptPage(activeSlug),
+    enabled: mode === 'authority' && !!activeSlug,
+  })
+  const conceptHref = (x: string) => `/concepts/${encodeURIComponent(x)}`
+  const crumbs = mode === 'legacy'
+    ? [{ label: '概念整合', to: '/concepts' }, { label: '自動概念簇（舊版）' }]
+    : [
+        { label: '概念整合', to: '/concepts' },
+        ...(activeQ.data?.broader[0] ? [{ label: activeQ.data.broader[0].canonical_zh || activeQ.data.broader[0].slug, to: conceptHref(activeQ.data.broader[0].slug) }] : []),
+        ...(activeQ.data ? [{ label: activeQ.data.canonical_zh || activeQ.data.slug }] : []),
+      ]
 
   const legacyRows = useMemo(() => {
     if (!legacyQ.data) return []
@@ -375,7 +392,9 @@ export default function ConceptsPage() {
 
   return (
     <div className="page">
-      <PageHead title="概念整合">
+      {/* 完整路徑:研究脈絡 › 概念整合 ›(更廣的概念)› 目前概念 */}
+      <Crumbs items={crumbs} />
+      <PageHead title="概念整合" crumbs={false}>
         從論文中整理出的關鍵概念：每個概念用白話說明它是什麼、怎麼運作、有哪些論文證據，以及和其他概念的關係。
       </PageHead>
 

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { NotePencil } from '@phosphor-icons/react'
+import { GithubLogo, NotePencil } from '@phosphor-icons/react'
 import type { Paper } from '../types'
 import { PaperLibraryActions } from './library'
 
@@ -41,6 +41,28 @@ export default function PaperCard({ p, index }: { p: Paper; index?: number }) {
           {tags.slice(0, 5).map((t) => <span key={t}>{t}</span>)}
         </div>
       )}
+      <div style={{ position: 'relative', zIndex: 2, marginTop: 8, display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+        {p.code_url && (
+          <a
+            className="btn btn-sm"
+            href={p.code_url}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            title={p.code_url}
+          >
+            <GithubLogo size={14} />GitHub
+          </a>
+        )}
+        {/* 一顆「寫文章」:到寫作頁再選短文 / 長文(原本兩顆按鈕太擠) */}
+        <Link
+          className="btn btn-sm"
+          to={`/x-articles?conf=${encodeURIComponent(p.conf)}&id=${encodeURIComponent(String(p.id))}&title=${encodeURIComponent(p.title_zh || p.title)}`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <NotePencil size={13} />寫文章
+        </Link>
+      </div>
     </article>
   )
 }
