@@ -113,8 +113,8 @@ EDGE_SYS = """你是研究文獻關係分析師。判斷「新論文 A」與「�
 relation(A 相對於 B):
 - builds_on:A 直接延伸/改進 B 的方法或設定
 - contradicts:兩者對「同一問題、同一指標、可比條件」得出相反結論
-- complementary:解決同一大問題的不同面向,合看能得到更完整的圖像
-- same_problem_diff_method:同一具體問題,不同解法
+- complementary:解決同一具體問題的不同環節,且兩者結合有實質技術互補（禁止用「A 宏觀、B 微觀，兩者互補」這類泛泛套話硬湊；若只是同大領域但沒有具體互補機制，請選 none）
+- same_problem_diff_method:同一具體問題,不同解法（若兩篇針對同一具體任務提出不同架構或演算法，優先選此項而非 complementary）
 - applies:A 把 B 類的方法應用到新場景(或反之)
 - none:只是表面相關,沒有值得記錄的關係
 
@@ -123,12 +123,13 @@ relation(A 相對於 B):
 - evidence_a.text 必須是「A 原文段落」中逐字複製的連續片段(15–60 個英文詞);evidence_b.text 必須逐字出自「B 原文」
 - 找不到可逐字支持的證據 → relation 選 none
 - insight:一句繁中,說明兩篇合看能得到、單看任一篇得不到的結論;沒有就留空
+- keywords:2–4 個精準技術關鍵字（英文術語或繁中專詞，如 "KV Cache", "GRPO", "Speculative Decoding"），描述兩篇共同涉及的核心機制
 
 只輸出 JSON:
 {"relation": "...", "direction": "source_to_target|target_to_source|symmetric", "confidence": <0-1>,
  "comparable": {"same_problem": <bool>, "same_metric": <bool>, "same_conditions": <bool>},
  "evidence_a": {"text": "..."}, "evidence_b": {"text": "..."},
- "conditions": ["<關係成立的條件>"], "insight": "..."}"""
+ "conditions": ["<關係成立的條件>"], "keywords": ["..."], "insight": "..."}"""
 
 FUSION_SYS = """你是研究綜述寫手。根據「已驗證的論文關係」(每條都附逐字證據),為新論文寫一段跨文獻知識融合(繁體中文)。
 輸出 markdown,只含兩個子節:
@@ -485,7 +486,9 @@ def judge_edges(p: dict, src: SourceText, rel: list[dict],
         loc_a = src.locate(ea)
         ok_b = evidence_in(eb, btxt)
         conf = float(j.get("confidence") or 0)
-        status = edge_status(relation, conf, cmp_, loc_a is not None, ok_b)
+        status = edge_status(relation, conf, cmp_, loc_a is not None, ok_b, cos=r.get("cos"))
+        raw_kw = j.get("keywords") if isinstance(j.get("keywords"), list) else []
+        edge_keywords = [str(k).strip() for k in raw_kw if str(k).strip()][:6]
         edges.append({
             "_id": f"{p['_id']}|{r['paper_id']}|{FUSION_PROMPT_VERSION}",
             "source_paper_id": p["_id"], "target_paper_id": r["paper_id"], "relation": relation,
@@ -495,7 +498,8 @@ def judge_edges(p: dict, src: SourceText, rel: list[dict],
                            "source": src.source},
             "evidence_b": {"text": eb, "verified": ok_b, "page": None, "section": "abstract/insight",
                            "source_hash": hashlib.sha1(btxt.encode()).hexdigest()[:16], "source": "papers"},
-            "conditions": conditions, "comparable": cmp_, "insight": str(j.get("insight") or ""),
+            "conditions": conditions, "comparable": cmp_, "keywords": edge_keywords,
+            "insight": str(j.get("insight") or ""),
             "retrieval": {"cos": r["cos"], "rrf": r["rrf"], "channels": r["channels"]},
             "model_version": used_model, "prompt_version": FUSION_PROMPT_VERSION, "status": status,
             "title": m.get("title"), "venue": m.get("venue") or m.get("conf"), "url": m.get("url"),
@@ -505,14 +509,22 @@ def judge_edges(p: dict, src: SourceText, rel: list[dict],
 
 STRONG_RELATIONS = {"builds_on", "same_problem_diff_method", "contradicts"}
 ACCEPT_MIN_CONF = 0.75
+COMPLEMENTARY_MIN_CONF = 0.85
+COMPLEMENTARY_MIN_COS = 0.80
 
 
-def edge_status(relation: str, conf: float, comparable: dict, ok_a: bool, ok_b: bool) -> str:
-    """accepted 條件:兩邊 evidence 都逐字可定位 + conf ≥ 0.75 +
+def edge_status(relation: str, conf: float, comparable: dict, ok_a: bool, ok_b: bool,
+                *, cos: float | None = None) -> str:
+    """accepted 條件:兩邊 evidence 都逐字可定位 + conf 門檻 +
     (強關係 builds_on / same_problem_diff_method / contradicts,或模型自評「同一問題」)。
-    「兩篇都研究旅遊規劃」這類弱 complementary 只留 candidate,不進筆記。"""
+    complementary 額外要求 conf ≥ 0.85 且 (cos 未提供或 cos ≥ 0.80)，避免泛泛互補灌水。"""
     if not (ok_a and ok_b) or conf < ACCEPT_MIN_CONF:
         return "candidate"
+    if relation == "complementary":
+        if conf < COMPLEMENTARY_MIN_CONF:
+            return "candidate"
+        if cos is not None and cos < COMPLEMENTARY_MIN_COS:
+            return "candidate"
     if relation in STRONG_RELATIONS or (comparable or {}).get("same_problem"):
         return "accepted"
     return "candidate"

@@ -316,11 +316,23 @@ def fetch_figures(arxiv_id: str, max_figs: int = 8, *, fetch=None,
     base = f"https://arxiv.org/html/{arxiv_id}/"
     figs = []
     failed = 0
+    composite: list[dict] = []  # 由多張小圖拼成的圖(HTML 沒有整張圖)→ 稍後改用 PDF 截圖
     for block in re.findall(r"<figure[^>]*>(.*?)</figure>", h, re.S)[: max_figs * 3]:
         img = (re.search(r'<img[^>]+src="([^"]+)"', block)
                or re.search(r'<object[^>]+data="([^"]+\.svg(?:\?[^"]*)?)"', block, re.I))
         cap = re.search(r"<figcaption[^>]*>(.*?)</figcaption>", block, re.S)
         if not img:
+            continue
+        # TikZ / 多面板圖在 HTML 版會拆成好幾張 <img>;只取第一張會把「圖中的例圖」
+        # (例:架構圖裡的一張車子照片)誤當成整張圖 → 標記起來,改從 PDF 依圖說截整張
+        if len(re.findall(r"<img\b", block)) > 1:
+            caption = H.unescape(re.sub(r"<[^>]+>", " ", cap.group(1))).strip() if cap else ""
+            entry = {"fname": f"arxiv_{arxiv_id.split('v')[0].replace('.', '_')}_fig{len(figs)+1:02d}.png",
+                     "caption": re.sub(r"\s+", " ", caption)[:400], "data": b""}
+            figs.append(entry)
+            composite.append(entry)
+            if len(figs) >= max_figs:
+                break
             continue
         src = img.group(1)
         if src.startswith("data:"):
@@ -356,6 +368,19 @@ def fetch_figures(arxiv_id: str, max_figs: int = 8, *, fetch=None,
         if len(figs) >= max_figs:
             break
         time.sleep(0.3)
+    if composite:
+        # 依「Figure N」對回 PDF 截圖;對不到的拼圖寧可不放,也不放錯圖
+        num = lambda c: (re.search(r"(?:Figure|Fig\.?)\s*(\d+)", c or "", re.I) or [None, None])[1]  # noqa: E731
+        pdf_figs = _figures_from_pdf(base_id, 30) if pdf_fallback else []
+        by_num = {num(f.get("caption")): f for f in pdf_figs if num(f.get("caption"))}
+        for entry in composite:
+            hit = by_num.get(num(entry["caption"]))
+            if hit:
+                entry["data"] = hit["data"]
+        dropped = [e for e in composite if not e["data"]]
+        if dropped:
+            print(f"  .. figs {base_id}: {len(dropped)} composite figure(s) not found in PDF, skipped", flush=True)
+        figs = [f for f in figs if f["data"]]
     if failed:
         print(f"  .. figs {base_id}: {failed} image download(s) failed", flush=True)
     if not figs:  # HTML 有但圖全下載失敗(格式再變、CDN 擋)→ 退 PDF 抽圖
@@ -794,6 +819,15 @@ def make_note(row: dict, venue: str, api: str, model: str,
             print(f"  .. fusion {conf}:{row['id']}: {n_kept} kept ({n_acc} accepted)", flush=True)
         except Exception as e:  # noqa: BLE001
             print(f"  .. fusion skip {conf}:{row['id']}: {str(e)[:120]}", flush=True)
+    try:
+        from scripts.backfill_code_urls import extract_github_url, inject_frontmatter_code_url
+        code_url = extract_github_url(row.get("code_url") or row.get("abstract")) or extract_github_url(text[:12000])
+        if code_url:
+            updated_body = inject_frontmatter_code_url(body, code_url)
+            if updated_body is not None:
+                body = updated_body
+    except Exception:  # noqa: BLE001
+        pass
     return folder, body, used
 
 
@@ -837,15 +871,30 @@ def _write_note(row: dict, res, conf: str = "") -> str:
     pending.replace(dest)
     if conf:
         from rag import db
+        from scripts.backfill_code_urls import extract_github_url
 
         rel = str(dest.relative_to(NOTES_ROOT.parent))
-        result = db.get_db().papers.update_one({"_id": paper}, {"$set": {"note_path": rel}})
+        upd = {"note_path": rel}
+        code_url = extract_github_url(row.get("code_url") or row.get("abstract")) or extract_github_url(body[:4000])
+        if code_url:
+            upd["code_url"] = code_url
+        result = db.get_db().papers.update_one({"_id": paper}, {"$set": upd})
         if not result.matched_count:
             raise note_progress.NoteTrackingError(f"找不到 {paper}，無法登記筆記 {rel}。")
     return f"{folder}/{dest.name} (figs={len(figs)})"
 
 
-def registered_note_ids(keys: set[str]) -> set[str]:
+def _is_new_format_note(note_path: str) -> bool:
+    p = (NOTES_ROOT.parent / note_path) if not note_path.startswith("vault:") else None
+    if p is None or not p.exists():
+        return False
+    try:
+        return "## 30 秒看懂這篇論文" in p.read_text(encoding="utf-8", errors="ignore")[:2500]
+    except OSError:
+        return False
+
+
+def registered_note_ids(keys: set[str], *, require_new_format: bool = False) -> set[str]:
     from backend.app.store import note_exists
     from rag import db
 
@@ -858,14 +907,15 @@ def registered_note_ids(keys: set[str]) -> set[str]:
             {"note_path": 1},
         )
         if note_exists(record["note_path"])
+        and (not require_new_format or _is_new_format_note(record["note_path"]))
     }
 
 
-def pending_note_jobs(jobs):
+def pending_note_jobs(jobs, *, require_new_format: bool = False):
     indexed_jobs = {}
     for conf, venue, row in jobs:
         indexed_jobs.setdefault(f"{conf}:{row['id']}", (conf, venue, row))
-    linked = registered_note_ids(set(indexed_jobs))
+    linked = registered_note_ids(set(indexed_jobs), require_new_format=require_new_format)
     return [job for key, job in indexed_jobs.items() if key not in linked]
 
 
@@ -933,6 +983,8 @@ def main() -> int:
                     help="知識融合每篇召回並判定的相關論文上限（預設 8）")
     ap.add_argument("--batch-size", type=int, default=0,
                     help="每波批次大小與總並行數（>0 時覆蓋預設 workers*apis 與 wave）")
+    ap.add_argument("--rewrite-old-format", action="store_true",
+                    help="重寫尚未採用新版「## 30 秒看懂這篇論文」格式的既有筆記（可中斷續跑）")
     ap.add_argument("--batch-control", type=Path, help=argparse.SUPPRESS)
     ap.add_argument("--gcc-url", default="http://127.0.0.1:8088",
                     help="GCC 服務位址（用於 ComfyUI 生成總覽插圖）")
@@ -961,7 +1013,7 @@ def main() -> int:
     else:
         jobs = csv_note_jobs(args.picks, args.limit)
 
-    jobs = pending_note_jobs(jobs)
+    jobs = pending_note_jobs(jobs, require_new_format=args.rewrite_old_format)
 
     if args.batch_size > 0:
         max_workers = args.batch_size

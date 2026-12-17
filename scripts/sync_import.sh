@@ -13,7 +13,13 @@ REMOTE="${SYNC_REMOTE:-gdrive:paper_atlas_sync}"
 WORK="${SYNC_WORKDIR:-$HOME/.cache/paper_atlas_sync}"
 RCLONE="${RCLONE:-$(command -v rclone || echo "$HOME/.local/bin/rclone")}"
 PYTHON="${SYNC_PYTHON:-python3}"
-MERGE="$(dirname "$(readlink -f "$0")")/sync_merge.py"
+SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
+REPO_ROOT="$(dirname "$SCRIPT_DIR")"
+MERGE="$SCRIPT_DIR/sync_merge.py"
+
+NOTES_DIR="${PAPER_NOTES_DIR:-$REPO_ROOT/notes}"
+VAULT_NOTES_DIR="${PAPER_VAULT_NOTES_DIR:-$HOME/Documents/arthurwang_DB/AI Knowledge/論文筆記}"
+RCLONE_NOTES_OPTS=(--fast-list --transfers 8 --checkers 16 --exclude '.fig_fix_backup/**' --exclude '.DS_Store')
 
 mkdir -p "$WORK"
 archive="$WORK/$DB.archive.gz"
@@ -56,4 +62,14 @@ else
   fi
 fi
 rm -f "${changes:-/nonexistent}"
+
+# 4. 下載筆記與圖片（增量跳過已存在且未變更的檔案）
+mkdir -p "$NOTES_DIR" "$VAULT_NOTES_DIR"
+NOTES_REAL="$(readlink -f "$NOTES_DIR")"
+log "同步專案 notes 與圖片 -> $NOTES_REAL"
+"$RCLONE" copy "$REMOTE/transfer" "$NOTES_REAL" "${RCLONE_NOTES_OPTS[@]}" || { log "WARN: notes 下載有錯誤，繼續"; notes_failed=1; }
+log "同步 Obsidian 論文筆記與圖片 -> $VAULT_NOTES_DIR"
+"$RCLONE" copy "$REMOTE/vault_notes" "$VAULT_NOTES_DIR" "${RCLONE_NOTES_OPTS[@]}" || { log "WARN: vault notes 下載有錯誤"; notes_failed=1; }
+
 log "done"
+exit "${notes_failed:-0}"
