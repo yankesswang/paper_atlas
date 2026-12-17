@@ -16,9 +16,13 @@ class Settings(MongoSettings):
 
     # ── GPU Control Center (深度筆記) ──
     GCC_URL: str = "http://127.0.0.1:8088"
+    ARTICLE_IMAGE_MODEL: str = "comfyui:minimax_h3_image_pruned_int8_convrot.safetensors"
     GCC_API_TOKEN: str = ""
     NOTE_CHAT_MODEL: str = "qwen3.8-27b"
     NOTE_VISION_MODEL: str = "qwen3.5-4b"
+    # X 長文寫作引擎：留空沿用 CHAT_MODEL（如 qwen3.8-27b），亦可指定 claude:sonnet / claude:opus
+    WRITER_MODEL: str = ""
+    WRITER_REASONING_EFFORT: str = "off"
     # 網址收錄的組稿模型，留空使用 CHAT_MODEL。
     PAPER_IMPORT_COMPOSE_MODEL: str = ""
     PAPER_IMPORT_EXTRACT_MODEL: str = ""
@@ -38,6 +42,19 @@ class Settings(MongoSettings):
     PIPELINE_EMB_API: str = ""
     # 新會議資料夾的預設父目錄
     PIPELINE_DATA_DIR: str = "~/Documents"
+
+    # ── Repo 解析(/api/repos,DeepWiki MCP)──
+    # AI Digest 寫入的 GitHub 筆記資料夾,作為「從既有筆記挑選」的來源
+    REPO_NOTES_DIR: str = "~/Documents/arthurwang_DB/AI Knowledge/GitHub"
+    # 選填:提高 GitHub API 額度(未設定為每小時 60 次)
+    GITHUB_TOKEN: str = ""
+    # DeepWiki 沒有索引時的本地備案:clone repo → 挑重要檔案 → 本地 LLM 回答同一套題組
+    REPO_FALLBACK: bool = True
+    # 留空 = CHAT_MODEL;可改 claude:sonnet(context 大、品質高,但原始碼摘錄會送到 Anthropic)
+    REPO_FALLBACK_MODEL: str = ""
+    # 原始碼摘錄字元上限;預設對齊 27B 模型 32k context(約 2.2 萬 token + 5k 回答空間)
+    REPO_FALLBACK_CONTEXT_CHARS: int = 70000
+    REPO_FALLBACK_WORKERS: int = 2
 
     # CORS 允許來源(逗號分隔);dev 預設放行 Vite。
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"

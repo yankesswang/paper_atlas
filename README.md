@@ -89,6 +89,18 @@ npm run build        # 產出 dist/（prod 靜態託管；prod 需自行反代 /
 
 完成後可以從「共享收藏」開啟論文及筆記，論文也會出現在共享論文庫。Markdown 自動存到 Obsidian 論文筆記目錄的分類資料夾，收錄結果會顯示實際路徑。同一來源的論文頁與 PDF 會共用收錄紀錄，可重新送出網址來升級舊版網址筆記。API 為 `POST /api/library/import`（送出 `{ "url": "…" }`）與 `GET /api/library/import`（共享收藏最近一次的工作）。
 
+### 解析 GitHub repo
+
+開啟「Repo 解析」，輸入 `owner/repo` 或 GitHub 網址，也可以從左欄挑選 AI Digest 已寫入 `AI Knowledge/GitHub` 的 repo。後端透過 [DeepWiki](https://deepwiki.com) 的公開 MCP（不需 API key）依原始碼回答 8 個固定問題：先是給非工程師看的白話說明「這是什麼」（像哪個知名產品、實際怎麼用、適合誰），接著是重點段落「核心運作方式」（3–5 個關鍵機制，各附生活化比喻、實際資料格式與設計理由）、「實例走一遍」（挑一個真實任務，逐步列出事件與資料）和「厲害之處與可借鏡」（與同類專案比較、套用前後對比、前 3 點附 Python 範例、不建議照抄的部分），最後「深入原始碼」為定位與快速上手、架構與模組（附 mermaid 架構圖）、執行流程（附時序圖）、關鍵檔案導讀。4 題並行，約 1–2 分鐘，結果存在 MongoDB `repo_atlas`，可重新解析。
+
+每次解析完成後，後端會從筆記抽取一個案例，將 3–6 個核心模組的職責、資料依賴與 Python 範例存入同一份文件的 `lesson`。頁首可逐步播放資料流、點擊上游模組及查看變數。點「編輯 Python」修改 `run()` 的初始資料或 `data['欄位'] = 運算式`，按「執行並回放」即可比較變更。新版 Python 在瀏覽器的隔離環境以 Pyodide 執行，草稿僅留在該分頁。動畫呈現教學模擬的執行順序，原專案的詳細架構與實作仍可往下閱讀。
+
+教學使用設定的本地備案模型，無本地模型時詢問 DeepWiki。後端僅計算限定的純量運算，驗證失敗會再產生一次。教學失敗不影響全文，舊筆記可透過「產生互動教學」或 `POST /api/repos/{owner}/{repo}/lesson` 單獨補建。已有教學時可在「原文簡介、標籤與解析操作」中重新產生。生成規則位於 `backend/app/repo_lesson.py`。
+
+DeepWiki 尚未索引（或連不上）的 repo 會自動改走本地備案：淺 clone repo，依序挑 README／AGENTS.md／架構文件、套件設定、進入點與核心程式檔組成原始碼摘錄（其餘程式檔只放函式／類別大綱），再由本地 LLM 回答同一套題組，頁面會標示來源與讀取的檔案。GCC 若把請求排到 context 較小的節點，會自動改用較短的摘錄重試。要改用 DeepWiki，先到 `https://deepwiki.com/<owner>/<repo>` 建立索引再按「重新解析」。
+
+解析內容中像檔案路徑的程式碼標記（`a/b.py`、只寫檔名的 `brain.py`、帶行號的 `agent.ts:120`）會比對 repo 的實際檔案清單，對得到的可以直接點：檔案在右側檢視器顯示 GitHub 上的原始碼（行號、語法上色、捲到引用的行、Markdown 可切換預覽），同名檔案有多個時先列出讓你選，資料夾則開 GitHub。對不到的路徑不會變成連結，也可以順便發現解析中寫錯的檔名。檔案清單取自 GitHub git/trees API，快取在 MongoDB `repo_trees` 一天；檔案內容只限清單內、1 MB 以內的文字檔。API：`POST /api/repos/{owner}/{repo}/resolve`（`{ "texts": [...] }`）、`GET /api/repos/{owner}/{repo}/file?path=…`。題組在 `backend/app/repo_atlas.py` 的 `QUESTIONS`；`.env` 可設 `GITHUB_TOKEN` 提高 GitHub API 額度、`REPO_NOTES_DIR` 改筆記來源資料夾；本地備案相關為 `REPO_FALLBACK`（預設開）、`REPO_FALLBACK_MODEL`（留空用 `CHAT_MODEL`，可設 `claude:sonnet`，但摘錄會送到 Anthropic）、`REPO_FALLBACK_CONTEXT_CHARS`（預設 70000）、`REPO_FALLBACK_WORKERS`。API：`POST /api/repos`（`{ "repo": "…", "refresh": false }`）、`GET /api/repos`、`GET /api/repos/candidates`、`GET|DELETE /api/repos/{owner}/{repo}`。
+
 ### 在進度中心管理筆記批次
 
 「GCC 推論」會顯示 Paper Atlas 已送出、仍在排隊或執行中的推論，包含從命令列啟動的工作。
@@ -254,3 +266,17 @@ python3 scripts/akbc/download_arxiv_pdfs.py # ③ arXiv PDF(其餘年份，標�
 #   選項:--years 2019,2020,2021,2022  --min-jaccard 0.88  --sleep 5
 #   注意:arXiv 對突發查詢會限流,sleep 建議 >=5s,漏抓的重跑即可(已存在會跳過)
 ```
+
+### 問答紀錄與跨裝置同步
+
+每輪串流問答正常完成後，後端會把問題、回答與引用資訊寫入 MongoDB 的 `chat_turns`，不設到期時間或對話筆數上限。首頁「對話紀錄」可依標題或最後一次提問搜尋。點選對話會讀取全部輪次，追問時沿用最近三輪作為模型上下文，每輪回答取前 1500 字。重新生成成功後會替換最後一輪。舊版瀏覽器中已完成的回答會在開啟首頁時匯入，只有題目的紀錄仍可手動送出。
+
+站台沒有個人登入。請在「跨裝置同步」備份同步碼，另一台裝置連到相同服務後可輸入此碼。切換同步碼不合併資料。同步碼存於瀏覽器，清除網站資料前請先備份。持有同步碼即可讀取及刪除該組對話，請保密並透過 HTTPS 或受信任的本機連線使用。伺服器僅將同步碼的 SHA-256 摘要存入資料庫。備份 MongoDB 時請一併包含 `chat_turns`。
+
+### 深度筆記與 PDF 原文問答
+
+在論文頁點右側藍色對話圖示，可選取筆記文字或直接提問，例如「公式 (3) 的各個變數代表什麼？」、「表 12 在比較哪些指標？」或「附錄 D 的實驗結果如何？」。
+
+第一次提問會先找本機 PDF，再嘗試支援的公開來源。後端使用 Poppler 的 `pdftotext -layout` 依實體頁碼抽取文字，透過 SQLite FTS5 建立全文索引。原檔與索引位於 `.cache/paper-text/`，每篇按需建立。清除此目錄會使已存對話的原文連結失效，需再次提問以重建。每次檢索至多四頁，並搭配筆記內容送往選用的模型。頁碼按 PDF 檢視器從 1 開始計算，可能與頁尾印刷頁碼不同。
+
+回答上方列出本輪提供給模型的原文頁面。點選頁碼可在新分頁開啟 PDF，跳頁取決於瀏覽器是否支援 `#page=`。若未取得可讀文字，畫面會提示僅使用筆記。掃描圖片不進行 OCR，雙欄文字、公式與表格可能抽取不完整，重要數值請對照原文。

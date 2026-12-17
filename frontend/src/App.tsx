@@ -21,6 +21,9 @@ const TopicPage = lazy(() => import('./pages/TopicPage'))
 const TopicsPage = lazy(() => import('./pages/TopicsPage'))
 const DigestPage = lazy(() => import('./pages/DigestPage'))
 const JobsPage = lazy(() => import('./pages/JobsPage'))
+const XArticlesPage = lazy(() => import('./pages/XArticlesPage'))
+const ReposPage = lazy(() => import('./pages/ReposPage'))
+const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 
 const lazyEl = (el: JSX.Element) => (
   <Suspense fallback={<div className="page"><Spinner /></div>}>{el}</Suspense>
@@ -45,11 +48,17 @@ export default function App() {
         <Route path="knowledge/topic/:tid" element={lazyEl(<TopicPage />)} />
         <Route path="topics" element={lazyEl(<TopicsPage />)} />
         <Route path="topics/:tid" element={lazyEl(<TopicsPage />)} />
+        <Route path="fusions" element={lazyEl(<TopicsPage />)} />
+        <Route path="fusions/:tid" element={lazyEl(<TopicsPage />)} />
         <Route path="calendar" element={lazyEl(<CalendarPage />)} />
         <Route path="venues" element={lazyEl(<VenuesPage />)} />
         <Route path="venues/new" element={lazyEl(<VenueNewPage />)} />
         <Route path="digest" element={lazyEl(<DigestPage />)} />
+        <Route path="repos" element={lazyEl(<ReposPage />)} />
+        <Route path="repos/:owner/:name" element={lazyEl(<ReposPage />)} />
         <Route path="jobs" element={lazyEl(<JobsPage />)} />
+        <Route path="x-articles" element={lazyEl(<XArticlesPage />)} />
+        <Route path="settings" element={lazyEl(<SettingsPage />)} />
       </Route>
     </Routes>
   )

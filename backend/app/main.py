@@ -16,7 +16,7 @@ from .config import settings
 from .db import ensure_indexes, get_db
 from .llm import build_provider
 from .jobs import REPO, JobRunner
-from .routers import browse, calendar, graph, knowledge, library, papers, recommend, search, venues
+from .routers import browse, calendar, conversations, graph, knowledge, library, papers, recommend, repos, search, settings as settings_router, venues, x_articles
 from .runner_lock import runner_lock
 from .store import Store
 
@@ -26,7 +26,9 @@ async def lifespan(app: FastAPI):
     with runner_lock(get_db(), REPO) as lock_fd:
         provider = build_provider(settings)
         ensure_indexes()
+        conversations.ensure_indexes()
         app.state.store = Store(provider)  # 載入論文 + embedding(數秒)
+        settings_router.apply_saved_embedding(app.state.store)
         runner = JobRunner(app, lock_fd=lock_fd)
         app.state.jobs = runner
         runner.recover()
@@ -47,6 +49,7 @@ app.add_middleware(
 )
 
 app.include_router(search.router)
+app.include_router(conversations.router)
 app.include_router(browse.router)
 app.include_router(graph.router)
 app.include_router(papers.router)
@@ -56,6 +59,9 @@ app.include_router(calendar.router)
 app.include_router(library.router)
 app.include_router(recommend.router)
 app.include_router(knowledge.router)
+app.include_router(x_articles.router)
+app.include_router(repos.router)
+app.include_router(settings_router.router)
 
 
 @app.get("/api/health", tags=["meta"])
