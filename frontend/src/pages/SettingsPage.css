@@ -1,0 +1,137 @@
+/* 系統設定頁：Embedding 模型切換與索引建置 */
+
+.slist {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 860px;
+}
+
+.scard {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scard.is-active {
+  border-color: var(--acc);
+  box-shadow: 0 0 0 1px var(--acc);
+}
+
+.scard-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.scard-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.scard-title h3 {
+  font-size: 15.5px;
+  font-weight: 700;
+  margin: 0;
+  color: var(--txt);
+}
+
+.sdot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.sdot.on {
+  background: #22c55e;
+}
+
+.sdot.off {
+  background: #ef4444;
+}
+
+.sbadge {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--acc-soft);
+  color: var(--acc);
+}
+
+.sbadge.muted {
+  background: var(--surface-2);
+  color: var(--txt-3);
+  border: 1px solid var(--line);
+}
+
+.scard-meta {
+  font-size: 12px;
+  color: var(--txt-3);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  word-break: break-all;
+}
+
+.scard-note {
+  font-size: 13px;
+  color: var(--txt-2);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.scard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.sprog {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--txt-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.sprog-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sbar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.sbar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--acc);
+  transition: width 0.3s ease;
+}
+
+.serr {
+  font-size: 13px;
+  color: #dc2626;
+  background: rgba(220, 38, 38, 0.08);
+  border: 1px solid rgba(220, 38, 38, 0.25);
+  border-radius: 8px;
+  padding: 10px 12px;
+  max-width: 860px;
+  margin-bottom: 12px;
+}

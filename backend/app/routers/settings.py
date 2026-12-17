@@ -1,0 +1,223 @@
+"""系統設定 API：Embedding 模型管理、建置索引與熱切換。"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from urllib.request import urlopen
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from ..config import settings
+from ..db import get_db, load_blob, save_blob
+from ..deps import get_store
+from ..store import Store
+
+REPO = Path(__file__).resolve().parents[3]
+REINDEX_SCRIPT = REPO / "scripts" / "reindex_embeddings.py"
+REINDEX_LOG = REPO / "logs" / "embedding_reindex.log"
+
+router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+_PROC_LOCK = threading.Lock()
+_REINDEX_PROC: subprocess.Popen | None = None
+
+
+def embedding_profiles() -> list[dict[str, Any]]:
+    nomic_api = (settings.EMB_API_BASE or settings.LLM_API_BASE).rstrip("/")
+    gemma_api = os.environ.get("EMBED_GEMMA_API", "http://127.0.0.1:8778/v1").rstrip("/")
+    return [
+        {
+            "id": "embeddinggemma-2",
+            "label": "EmbeddingGemma 2",
+            "model": "google/embeddinggemma-2",
+            "api": gemma_api,
+            "dim": 768,
+            "send_task": True,
+            "batch_size": 32,
+            "note": "本機 RTX 4090（bf16，閒置 2 分鐘自動釋放 VRAM）；支援中英雙語與 query/document 非對稱編碼。",
+        },
+        {
+            "id": "nomic-v1.5",
+            "label": "Nomic Embed Text v1.5（舊索引）",
+            "model": "text-embedding-nomic-embed-text-v1.5",
+            "api": nomic_api,
+            "dim": 768,
+            "send_task": False,
+            "batch_size": 64,
+            "note": "原本的內建向量索引（直接存於 papers.emb），可隨時切回。",
+        },
+        {
+            "id": "bge-m3",
+            "label": "BGE-M3",
+            "model": "text-embedding-bge-m3-embeddings",
+            "api": nomic_api,
+            "dim": 1024,
+            "send_task": False,
+            "batch_size": 32,
+            "note": "多語言 1024 維 dense 向量（透過區網 LM Studio 提供）。",
+        },
+        {
+            "id": "qwen3-embed-0.6b",
+            "label": "Qwen3 Embedding 0.6B",
+            "model": "text-embedding-qwen3-embedding-0.6b",
+            "api": nomic_api,
+            "dim": 1024,
+            "send_task": False,
+            "batch_size": 32,
+            "note": "Qwen3 1024 維多語言向量（透過區網 LM Studio 提供）。",
+        },
+    ]
+
+
+def profile_by_id(pid: str) -> dict[str, Any] | None:
+    return next((p for p in embedding_profiles() if p["id"] == pid), None)
+
+
+def _check_online(api: str) -> bool:
+    try:
+        with urlopen(f"{api.rstrip('/')}/models", timeout=1.5) as r:
+            return r.status == 200
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _is_proc_running() -> bool:
+    global _REINDEX_PROC
+    with _PROC_LOCK:
+        if _REINDEX_PROC is None:
+            return False
+        if _REINDEX_PROC.poll() is None:
+            return True
+        _REINDEX_PROC = None
+        return False
+
+
+def apply_saved_embedding(store: Store) -> None:
+    saved = load_blob("embedding_settings") or {}
+    active_id = saved.get("active_id")
+    if not active_id or active_id == store.emb_profile:
+        return
+    prof = profile_by_id(active_id)
+    if not prof:
+        return
+    try:
+        store.switch_embedding(prof["id"], prof["api"], prof["model"], send_task=prof["send_task"])
+        print(f"switched embedding to saved profile: {prof['id']} ({prof['model']})")
+    except Exception as exc:  # noqa: BLE001
+        print(f"warning: could not load saved embedding {active_id}: {exc}; staying on {store.emb_profile}")
+
+
+def _build_status(store: Store) -> dict[str, Any]:
+    db = get_db()
+    total_papers = len(store.meta)
+    profiles = []
+    online_cache: dict[str, bool] = {}
+    for p in embedding_profiles():
+        api = p["api"]
+        if api not in online_cache:
+            online_cache[api] = _check_online(api)
+        if p["id"] == "nomic-v1.5":
+            indexed = total_papers
+        else:
+            indexed = db.paper_embeddings.count_documents({"profile": p["id"]})
+        profiles.append({
+            "id": p["id"],
+            "label": p["label"],
+            "model": p["model"],
+            "api": p["api"],
+            "dim": p["dim"],
+            "note": p["note"],
+            "indexed": indexed,
+            "total": total_papers,
+            "ready": indexed >= total_papers and total_papers > 0,
+            "online": online_cache[api],
+            "active": store.emb_profile == p["id"],
+        })
+
+    reindex = load_blob("embedding_reindex_status") or {"running": False}
+    if reindex.get("running") and not _is_proc_running():
+        # Check if an externally started reindex updated within the last 60s
+        upd = reindex.get("updated_at") or ""
+        fresh = False
+        if upd:
+            try:
+                dt = datetime.fromisoformat(upd.replace("Z", "+00:00"))
+                fresh = (datetime.now(timezone.utc) - dt).total_seconds() < 60
+            except ValueError:
+                pass
+        if not fresh:
+            reindex = {**reindex, "running": False}
+
+    return {
+        "active_id": store.emb_profile,
+        "total_papers": total_papers,
+        "profiles": profiles,
+        "reindex": reindex,
+    }
+
+
+@router.get("/embeddings")
+def get_embedding_settings(store: Store = Depends(get_store)) -> dict[str, Any]:
+    return _build_status(store)
+
+
+class SwitchEmbeddingIn(BaseModel):
+    active_id: str
+
+
+@router.post("/embeddings")
+def set_embedding_settings(req: SwitchEmbeddingIn, store: Store = Depends(get_store)) -> dict[str, Any]:
+    prof = profile_by_id(req.active_id)
+    if not prof:
+        raise HTTPException(404, f"未知的 embedding 模型：{req.active_id}")
+    if store.emb_profile != prof["id"]:
+        try:
+            store.switch_embedding(prof["id"], prof["api"], prof["model"], send_task=prof["send_task"])
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    save_blob("embedding_settings", {"active_id": prof["id"]})
+    return _build_status(store)
+
+
+class ReindexIn(BaseModel):
+    profile_id: str
+    force: bool = False
+    activate_on_done: bool = True
+
+
+@router.post("/embeddings/reindex")
+def start_reindex(req: ReindexIn, store: Store = Depends(get_store)) -> dict[str, Any]:
+    global _REINDEX_PROC
+    prof = profile_by_id(req.profile_id)
+    if not prof:
+        raise HTTPException(404, f"未知的 embedding 模型：{req.profile_id}")
+    if prof["id"] == "nomic-v1.5":
+        raise HTTPException(400, "nomic-v1.5 為內建舊索引，不需透過此按鈕重建。")
+    if not _check_online(prof["api"]):
+        raise HTTPException(502, f"Embedding 端點 {prof['api']} 目前無法連線，請先確認服務已啟動。")
+    with _PROC_LOCK:
+        if _REINDEX_PROC is not None and _REINDEX_PROC.poll() is None:
+            raise HTTPException(409, "已有另一個索引建置任務正在執行中，請稍候完成。")
+        REINDEX_LOG.parent.mkdir(parents=True, exist_ok=True)
+        cmd = [
+            sys.executable, "-u", str(REINDEX_SCRIPT),
+            "--profile", prof["id"],
+            "--api", prof["api"],
+            "--model", prof["model"],
+            "--batch-size", str(prof["batch_size"]),
+        ]
+        if prof["send_task"]:
+            cmd.append("--send-task")
+        if req.force:
+            cmd.append("--force")
+        if req.activate_on_done:
+            cmd.append("--activate")
+        log_fh = open(REINDEX_LOG, "ab")
+        _REINDEX_PROC = subprocess.Popen(cmd, cwd=str(REPO), stdout=log_fh, stderr=subprocess.STDOUT)
+    return _build_status(store)
