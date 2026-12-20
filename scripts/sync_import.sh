@@ -46,9 +46,9 @@ exported="$(cat "$WORK/exported_at.txt" 2>/dev/null || echo '?')"
 sum="$(md5sum "$archive" | cut -d' ' -f1)"
 
 if [[ "${1:-}" != "--force" && -f "$stamp" && "$(cat "$stamp")" == "$sum" ]]; then
-  log "公司端無新版本（匯出時間：$exported）"
+  log "公司端無新版本（匯出時間：${exported}）"
 else
-  log "還原公司版本（匯出時間：$exported）"
+  log "還原公司版本（匯出時間：${exported}）"
   # jobs / runner_locks 是各機器自己的狀態，保留本機版本
   mongorestore --uri="$MONGO_URI" --gzip --archive="$archive" --nsInclude="$DB.*" \
     --nsExclude="$DB.jobs" --nsExclude="$DB.runner_locks" --drop --quiet
