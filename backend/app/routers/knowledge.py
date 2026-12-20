@@ -551,6 +551,13 @@ def topic(tid: str) -> dict:
                 "verified": bool(cl.get("verified", True)),
                 "concept_ids": cl.get("concept_ids") or [],
             })
+        # 已定位過的主張附上原文頁碼（定位由 /api/writing/locate-claims 按需觸發）
+        all_ids = [c["id"] for cs in claims_by_source.values() for c in cs]
+        for loc in db.claim_locations.find({"_id": {"$in": all_ids}, "found": True}, {"key": 1, "page": 1}):
+            for cs in claims_by_source.values():
+                for c in cs:
+                    if c["id"] == loc["_id"]:
+                        c["pdf"] = {"page": loc["page"], "url": f"/api/original/{loc['key']}.pdf#page={loc['page']}"}
         out.update({
             "question": t.get("question", ""),
             "revision": t.get("revision", 1),
@@ -736,8 +743,71 @@ class HypothesisPatchRequest(BaseModel):
     result_note: str | None = Field(default=None, max_length=800)
 
 
+class ReadinessRequest(BaseModel):
+    paper_ids: list[str] = Field(min_length=1, max_length=30)
+
+
 def _runner(request: FRequest) -> JobRunner:
     return request.app.state.jobs
+
+
+def _candidate_item(m: dict, claimed_pids: set[str]) -> dict:
+    key = f"{m['conf']}:{m['id']}"
+    return {
+        "id": key,
+        "conf": m["conf"],
+        "pid": str(m["id"]),
+        "title": m.get("title", ""),
+        "title_zh": m.get("title_zh") or "",
+        "venue": m.get("venue") or "",
+        "topic": m.get("topic") or "",
+        "tech_tags": (m.get("tech_tags") or [])[:6],
+        "benchmarks": (m.get("benchmarks") or [])[:5],
+        "note_version": m.get("note_version") or ("v2" if str(m.get("note_path", "")).startswith("vault:") else "v1"),
+        "has_claims": key in claimed_pids,
+        "excerpt": (m.get("insight") or m.get("abstract") or "")[:200],
+    }
+
+
+_NOTE_JOB_FIELDS = ("id", "status", "error", "cancel_requested")
+
+
+@router.post("/readiness")
+def fusion_readiness(body: ReadinessRequest, jobs: JobRunner = Depends(_runner)) -> dict:
+    """比較前的就緒檢查：逐篇回報是否已有可融合的深度筆記，以及最近一次筆記工作的狀態。
+
+    順序依輸入、重複的 id 只算一篇；找不到的 id 放在 not_found。
+    """
+    ids = list(dict.fromkeys(x.strip() for x in body.paper_ids if x.strip()))
+    db = get_db()
+    docs = {
+        d["_id"]: d
+        for d in db.papers.find(
+            {"_id": {"$in": ids}},
+            {"title": 1, "title_zh": 1, "venue": 1, "conf": 1, "id": 1, "topic": 1,
+             "tech_tags": 1, "benchmarks": 1, "note_path": 1, "note_version": 1, "insight": 1, "abstract": 1},
+        )
+    }
+    claimed = set(db.claims.distinct("paper_id", {"paper_id": {"$in": ids}}))
+    items, not_found = [], []
+    for pid in ids:
+        m = docs.get(pid)
+        if m is None:
+            not_found.append(pid)
+            continue
+        if "conf" not in m or "id" not in m:
+            m = {**m, "conf": _split(pid)[0], "id": _split(pid)[1]}
+        item = _candidate_item(m, claimed)
+        item["ready"] = note_exists(m.get("note_path"))
+        job = None if item["ready"] else public(jobs.latest_note(item["conf"], item["pid"]))
+        item["note_job"] = {k: job.get(k) for k in _NOTE_JOB_FIELDS} if job else None
+        items.append(item)
+    return {
+        "items": items,
+        "not_found": not_found,
+        "ready": sum(1 for x in items if x["ready"]),
+        "missing": sum(1 for x in items if not x["ready"]),
+    }
 
 
 @router.get("/candidates")
@@ -761,21 +831,7 @@ def fusion_candidates(
         return bool(p and p.is_file())
 
     def _to_item(m: dict) -> dict:
-        key = f"{m['conf']}:{m['id']}"
-        return {
-            "id": key,
-            "conf": m["conf"],
-            "pid": str(m["id"]),
-            "title": m.get("title", ""),
-            "title_zh": m.get("title_zh") or "",
-            "venue": m.get("venue") or "",
-            "topic": m.get("topic") or "",
-            "tech_tags": (m.get("tech_tags") or [])[:6],
-            "benchmarks": (m.get("benchmarks") or [])[:5],
-            "note_version": m.get("note_version") or ("v2" if str(m.get("note_path", "")).startswith("vault:") else "v1"),
-            "has_claims": key in claimed_pids,
-            "excerpt": (m.get("insight") or m.get("abstract") or "")[:200],
-        }
+        return _candidate_item(m, claimed_pids)
 
     if query:
         # 混合檢索 + 字串瀏覽聯集，確保中英文皆能找到有筆記的論文
@@ -1206,3 +1262,141 @@ def patch_hypothesis(tid: str, idx: int, body: HypothesisPatchRequest) -> dict:
         {"$set": {"synthesis": synthesis, "md": md, "updated_at": datetime.now(timezone.utc)}},
     )
     return {"hypotheses": hyps}
+
+
+# ───────────────────────── 回訪：問題融合的新論文提醒 ─────────────────────────
+_UPDATES_TTL = 600
+_updates_cache: dict[str, tuple[float, list[dict]]] = {}
+
+
+class SeenRequest(BaseModel):
+    topic_id: str = Field(min_length=3, max_length=300)
+
+
+def topic_updates(store: Store, db, t: dict, limit: int = 5) -> list[dict]:
+    """和研究問題最相關的前 15 篇有筆記論文中，比融合裡所有論文都新（seq 較大）、
+    也比上次「已看過」更新的那些。"""
+    import time
+
+    hit = _updates_cache.get(t["_id"])
+    if hit and time.time() - hit[0] < _UPDATES_TTL:
+        return hit[1]
+    have = set(t.get("papers") or [])
+    q = (t.get("question") or t.get("name") or "").strip()
+    if not q or not have:
+        return []
+    base = max([d.get("seq", 0) for d in db.papers.find({"_id": {"$in": list(have)}}, {"seq": 1})]
+               + [int(t.get("updates_seen_seq") or 0)])
+    hits = [m for m in store.hybrid(q, [], topk=15, raw_query=q, note_only=True)
+            if f"{m['conf']}:{m['id']}" not in have]
+    ids = [f"{m['conf']}:{m['id']}" for m in hits]
+    seq = {d["_id"]: d.get("seq", 0) for d in db.papers.find({"_id": {"$in": ids}}, {"seq": 1})}
+    out = [{"id": pid, "conf": m["conf"], "pid": str(m["id"]), "title": m.get("title", ""),
+            "title_zh": m.get("title_zh") or "", "venue": m.get("venue") or ""}
+           for m, pid in zip(hits, ids) if seq.get(pid, 0) > base][:limit]
+    _updates_cache[t["_id"]] = (time.time(), out)
+    return out
+
+
+_updates_pool = None
+_updates_inflight: set[str] = set()
+
+
+def _refresh_updates(store: Store, t: dict) -> None:
+    try:
+        topic_updates(store, get_db(), t)
+    except Exception:  # noqa: BLE001 — 檢索服務暫時失敗就等下次
+        pass
+    finally:
+        _updates_inflight.discard(t["_id"])
+
+
+@router.get("/fusion-updates")
+def fusion_updates(store: Store = Depends(get_store)) -> dict:
+    """每個問題融合可加入的新論文數，給清單頁顯示提醒。
+    檢索要呼叫 embedding 服務，可能很慢，所以只回傳快取，過期或沒算過的放到背景計算；
+    pending=True 時前端稍後再問一次。"""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    global _updates_pool
+    db = get_db()
+    topics = list(db.topics.find({"style": "synthesis-v2"}, {"question": 1, "name": 1, "papers": 1, "updates_seen_seq": 1}))
+    items: dict[str, int] = {}
+    pending = False
+    for t in topics:
+        hit = _updates_cache.get(t["_id"])
+        if hit:
+            items[t["_id"]] = len(hit[1])
+        if not hit or time.time() - hit[0] >= _UPDATES_TTL:
+            pending = True
+            if t["_id"] not in _updates_inflight:
+                _updates_inflight.add(t["_id"])
+                _updates_pool = _updates_pool or ThreadPoolExecutor(max_workers=1, thread_name_prefix="fusion-updates")
+                _updates_pool.submit(_refresh_updates, store, t)
+    return {"items": items, "pending": pending}
+
+
+@router.get("/fusion-updates/{tid:path}")
+def fusion_updates_of(tid: str, store: Store = Depends(get_store)) -> dict:
+    db = get_db()
+    t = db.topics.find_one({"_id": tid}, {"question": 1, "name": 1, "papers": 1, "updates_seen_seq": 1})
+    if not t:
+        raise HTTPException(404, "找不到該融合主題")
+    return {"items": topic_updates(store, db, t)}
+
+
+@router.post("/fusion-updates/seen")
+def fusion_updates_seen(body: SeenRequest) -> dict:
+    """先不加入：把目前最新的論文序號記成已看過，之後只提醒更新的論文。"""
+    db = get_db()
+    top = db.papers.find_one({}, {"seq": 1}, sort=[("seq", -1)])
+    res = db.topics.update_one({"_id": body.topic_id, "style": "synthesis-v2"},
+                               {"$set": {"updates_seen_seq": (top or {}).get("seq", 0)}})
+    if not res.matched_count:
+        raise HTTPException(404, "找不到該融合主題")
+    _updates_cache.pop(body.topic_id, None)
+    return {"ok": True}
+
+
+# ───────────────────────── 依需求補筆記 ─────────────────────────
+_CITE_NUM = re.compile(r"(?<![!\[\\])\[(\d{1,3}(?:\s*[,，]\s*\d{1,3})*)\](?!\()")
+
+
+def cited_without_note(turns: list[dict], has_note) -> list[tuple[str, dict, int]]:
+    """問答回答裡實際引用、但還沒有深度筆記的論文，依被引用的回答數排序。"""
+    counts: dict[str, int] = {}
+    info: dict[str, dict] = {}
+    for t in turns:
+        if t.get("note"):
+            continue
+        sources = t.get("sources") or []
+        nums = {int(n) for g in _CITE_NUM.findall(t.get("answer") or "") for n in re.split(r"\s*[,，]\s*", g)}
+        seen = set()
+        for n in nums:
+            if not 1 <= n <= len(sources):
+                continue
+            s = sources[n - 1]
+            pid = f"{s.get('conf')}:{s.get('id')}"
+            if pid in seen or has_note(pid):
+                continue
+            seen.add(pid)
+            counts[pid] = counts.get(pid, 0) + 1
+            info.setdefault(pid, s)
+    return sorted(((pid, info[pid], c) for pid, c in counts.items()), key=lambda x: -x[2])
+
+
+@router.get("/note-demand")
+def note_demand(limit: int = Query(20, ge=1, le=100), store: Store = Depends(get_store)) -> dict:
+    db = get_db()
+    turns = [d.get("turn") or {} for d in db.chat_turns.find({}, {"turn.answer": 1, "turn.sources": 1, "turn.note": 1})]
+
+    def has_note(pid: str) -> bool:
+        i = store.by_key.get(pid)
+        return i is None or bool(store.meta[i].get("note_path"))  # 不在論文庫的不列
+
+    rows = cited_without_note(turns, has_note)[:limit]
+    return {"items": [{"id": pid, "conf": s.get("conf"), "pid": str(s.get("id")), "title": s.get("title", ""),
+                       "title_zh": s.get("title_zh") or "", "venue": s.get("venue") or "", "cited": c}
+                      for pid, s, c in rows],
+            "turns": len(turns)}

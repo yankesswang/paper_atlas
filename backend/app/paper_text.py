@@ -105,6 +105,49 @@ def _rank(db, question):
     return sorted(scores, key=scores.get, reverse=True)
 
 
+def _is_number(s):
+    return bool(re.fullmatch(r"[\d.,]+%?", s))
+
+
+def best_page(pages, needles):
+    """在各頁全文裡找最多「線索」命中的那一頁。數字命中權重 3，詞語 1；
+    至少要命中一個數字，或兩個以上的詞語，才算找到。回傳 (頁碼, 命中線索, 片段) 或 None。"""
+    needles = [n for n in dict.fromkeys(x.strip() for x in needles) if len(n) >= 2][:16]
+    if not needles:
+        return None
+    best = None
+    for n, body in pages:
+        if not body:
+            continue
+        low = body.lower()
+        hits = [x for x in needles if (re.search(rf"(?<![\d.]){re.escape(x)}(?![\d])", body) if _is_number(x)
+                                       else x.lower() in low)]
+        nums = sum(_is_number(x) for x in hits)
+        score = 3 * nums + (len(hits) - nums)
+        if (nums or len(hits) >= 2) and (best is None or score > best[0]):
+            anchor = next((x for x in hits if _is_number(x)), hits[0])
+            at = low.find(anchor.lower())
+            snippet = re.sub(r"\s+", " ", body[max(0, at - 140):at + 160]).strip()
+            best = (score, n, hits, snippet)
+    return best and (best[1], best[2], best[3])
+
+
+def locate(paper, conf, pid, needles):
+    """找出主張在原文的實體頁碼。回傳 {key, page, hits, snippet}；讀不到原文或找不到時回傳 None。"""
+    try:
+        folder = _index(paper, conf, pid)
+        if not folder:
+            return None
+        with closing(sqlite3.connect(folder / "text.sqlite")) as db:
+            found = best_page(db.execute("SELECT rowid, body FROM pages ORDER BY rowid"), needles)
+        if found:
+            page, hits, snippet = found
+            return {"key": folder.name, "page": page, "hits": hits, "snippet": snippet[:320]}
+    except (OSError, ValueError, subprocess.SubprocessError, sqlite3.Error):
+        log.warning("Cannot locate claim in %s/%s", conf, pid, exc_info=True)
+    return None
+
+
 def retrieve(paper, conf, pid, query, previous=""):
     try:
         folder = _index(paper, conf, pid)
