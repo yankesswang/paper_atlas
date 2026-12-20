@@ -8,14 +8,18 @@ from __future__ import annotations
 import json
 import re
 from typing import Iterator
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 
+from pipelines import cloud_llm
+
 from ..config import settings
 from ..deps import get_store
+from ..gcc import is_chat_model
 from ..paper_text import retrieve
-from ..gcc import note_models
 from ..llm import find_claude_binary, stream_answer
 from ..models import AskReq, AskResp, SearchReq, SearchResp
 from ..store import Store
@@ -26,19 +30,32 @@ router = APIRouter(prefix="/api", tags=["search"])
 
 @router.get("/ask/models")
 def ask_models() -> dict:
-    """回傳問答頁可選的聊天模型（GCC 本機模型 + 若有安裝則含 Claude Code）。"""
+    """問答的本機模型清單與推論共用同一個端點。"""
+    default_model = settings.CHAT_MODEL.strip()
     models: list[dict[str, str]] = []
-    default_model = (settings.CHAT_MODEL or "").strip()
+    base = settings.LLM_API_BASE.rstrip("/")
     try:
-        nm = note_models()
-        default_model = (nm.get("defaults") or {}).get("chat") or default_model
-        for m in nm.get("chat") or []:
-            mid = str(m.get("id") or "").strip()
-            if mid:
-                models.append({"id": mid, "label": str(m.get("label") or mid), "group": "本機模型"})
-    except (OSError, ValueError, KeyError, TypeError):
-        if default_model:
-            models.append({"id": default_model, "label": default_model, "group": "本機模型"})
+        req = Request(f"{base}/models")
+        if settings.GCC_API_TOKEN and base == settings.GCC_URL.rstrip("/") + "/v1":
+            req.add_header("Authorization", f"Bearer {settings.GCC_API_TOKEN}")
+        with urlopen(req, timeout=3) as response:
+            catalog = json.load(response)
+        entries = catalog.get("data") if isinstance(catalog, dict) else None
+        for entry in entries if isinstance(entries, list) else []:
+            if not isinstance(entry, dict) or entry.get("available") is False:
+                continue
+            mid = str(entry.get("id") or "").strip()
+            if not mid or cloud_llm.split(mid) or mid == settings.EMB_MODEL:
+                continue
+            if entry.get("hidden") or not is_chat_model(entry):
+                continue
+            models.append({"id": mid, "label": entry.get("display_name") or mid, "group": "本機模型"})
+    except (OSError, ValueError):
+        pass
+
+    if not models and default_model and not cloud_llm.split(default_model):
+        models.append({"id": default_model, "label": default_model, "group": "本機模型"})
+    models.extend({k: m[k] for k in ("id", "label", "group")} for m in cloud_llm.catalog())
 
     if find_claude_binary() is not None:
         models.extend([
@@ -78,6 +95,7 @@ def ask(req: AskReq, store: Store = Depends(get_store)) -> AskResp:
             topk=req.topk,
             model=req.model or None,
             history=hist,
+            reasoning_effort=req.reasoning_effort,
         )
         return AskResp(**result)
     except Exception as exc:  # noqa: BLE001
@@ -161,6 +179,7 @@ def ask_stream(req: AskReq, store: Store = Depends(get_store),
                     model=req.model or None,
                     history=hist,
                 )
+            prep["reasoning_effort"] = req.reasoning_effort
             meta = prep["meta"]
             yield _sse({"type": "meta", **meta})
             n_src = len(meta.get("sources") or [])
@@ -185,7 +204,10 @@ def ask_stream(req: AskReq, store: Store = Depends(get_store),
                     return
             yield _sse({"type": "done"})
         except Exception as exc:  # noqa: BLE001
-            yield _sse({"type": "error", "text": f"生成失敗：{str(exc)[:300]}"})
+            detail = str(exc)[:300]
+            if isinstance(exc, HTTPError) and exc.code in (401, 403) and exc.url.startswith(settings.GCC_URL.rstrip("/") + "/"):
+                detail = "GCC 拒絕推論請求，請確認 GCC_API_TOKEN 有 infer 權限。"
+            yield _sse({"type": "error", "text": f"生成失敗：{detail}"})
 
     return StreamingResponse(
         _gen(),

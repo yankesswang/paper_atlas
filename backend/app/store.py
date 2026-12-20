@@ -1018,10 +1018,12 @@ class Store:
         topk: int = 10,
         model: str | None = None,
         history: list[dict[str, str]] | None = None,
+        reasoning_effort: str | None = None,
     ) -> dict:
         prep = self.prepare_ask(
             query, confs=confs, types=types, categories=categories,
             note_only=note_only, llm_only=llm_only, topk=topk, model=model, history=history,
         )
+        prep["reasoning_effort"] = reasoning_effort
         ans = "".join(stream_answer(self.llm, prep))
         return {"answer": ans, **prep["meta"]}

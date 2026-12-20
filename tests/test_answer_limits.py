@@ -54,3 +54,15 @@ def test_repeated_length_is_not_a_success(monkeypatch):
     with pytest.raises(llm.OutputLimit):
         run(monkeypatch, [response(str(i), "length") for i in range(4)], calls)
     assert len(calls) == 4
+
+
+@pytest.mark.parametrize("effort", [None, "off"])
+def test_ask_reasoning_override(monkeypatch, effort):
+    calls = []
+    def send(req, **kwargs):
+        calls.append(json.loads(req.data))
+        return response("ok")
+    monkeypatch.setattr(llm, "urlopen", send)
+    provider = llm.LMStudioProvider("http://example.invalid", "local", "embed", reasoning_effort="low")
+    assert "".join(llm.stream_answer(provider, {**PREP, "reasoning_effort": effort})) == "ok"
+    assert calls[0]["reasoning_effort"] == (effort or "low")

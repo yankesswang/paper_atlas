@@ -42,6 +42,7 @@ class NoteRef(BaseModel):
 
 
 class AskReq(SearchReq):
+    reasoning_effort: Literal["off"] | None = None
     note: NoteRef | None = None
     conversation: ChatSave | None = None
 
