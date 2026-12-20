@@ -3,10 +3,11 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, Books, CaretRight, CheckCircle, MagnifyingGlass, Plus, ShieldCheck, SidebarSimple, Warning } from '@phosphor-icons/react'
 import {
-  getArea, getAreas, getKnowledgeLint, getTopic, getTopics, isAreaId, topicHref,
+  getArea, getAreas, getFusionUpdateCounts, getKnowledgeLint, getTopic, getTopics, isAreaId, topicHref,
   type AreaSummary, type TopicDetail, type TopicPaper, type TopicSummary,
 } from '../api/client'
 import FusionBuilder from '../components/FusionBuilder'
+import { parseCompare, type ComparePreset } from '../compareLink'
 import TopicGraph from '../components/TopicGraph'
 import SynthesisView from '../components/SynthesisView'
 import TopicDigest, { Toc, topicMap } from '../components/TopicDigest'
@@ -218,7 +219,7 @@ function TopicReader({
   onToggleRail,
 }: {
   tid: string
-  onAugment: (t: TopicDetail) => void
+  onAugment: (t: TopicDetail, addIds?: string[]) => void
   railCollapsed: boolean
   onToggleRail: () => void
 }) {
@@ -243,7 +244,7 @@ function TopicReader({
     return (
       <SynthesisView
         data={data}
-        onAugment={() => onAugment(data)}
+        onAugment={(ids) => onAugment(data, ids)}
         railCollapsed={railCollapsed}
         onToggleRail={onToggleRail}
       />
@@ -671,6 +672,11 @@ function Landing() {
 /* 針對一個研究問題、挑幾篇論文做的四層深度融合;和自動分群的主題地圖是不同的東西,所以獨立一區 */
 function FusionList({ onCreate }: { onCreate: () => void }) {
   const topics = useQuery({ queryKey: ['ktopics'], queryFn: getTopics, staleTime: 60_000 })
+  // 背景還在算時每 15 秒再問一次，算完就停
+  const updates = useQuery({
+    queryKey: ['fusion-update-counts'], queryFn: getFusionUpdateCounts, staleTime: 5 * 60_000,
+    refetchInterval: (q) => (q.state.data?.pending ? 15_000 : false),
+  })
   const [q, setQ] = useState('')
   const term = useDeferredValue(q.trim().toLowerCase())
   const hit = (x?: string) => !term || (x ?? '').toLowerCase().includes(term)
@@ -712,7 +718,10 @@ function FusionList({ onCreate }: { onCreate: () => void }) {
                   <b>{t.name}</b>
                   {t.question && <span className="tl-row-sub">{t.question}</span>}
                 </span>
-                <span className="tl-row-meta">{t.papers.length} 篇<span className="tl-ver">v{t.revision ?? 1}</span></span>
+                <span className="tl-row-meta">
+                  {(updates.data?.items[t.id] ?? 0) > 0 && <span className="tl-new">{updates.data!.items[t.id]} 篇新論文</span>}
+                  {t.papers.length} 篇<span className="tl-ver">v{t.revision ?? 1}</span>
+                </span>
                 <CaretRight size={14} className="tl-row-go" aria-hidden />
               </Link>
             </li>
@@ -728,7 +737,13 @@ export default function TopicsPage() {
   const { pathname } = useLocation()
   // /fusions:問題融合獨立一區(列表與融合頁);舊網址 /topics/fusion:* 轉到新位置
   const isFusionArea = pathname.startsWith('/fusions')
-  const [sp] = useSearchParams()
+  const [sp, setSp] = useSearchParams()
+  // 從問答「比較引用論文」帶入：/fusions?compare=conf:id,…&q=原問題。開著視窗時參數留在網址，重新整理也能接著做
+  const compareKey = isFusionArea && !tid ? (sp.get('compare') ?? '') + '|' + (sp.get('q') ?? '') : ''
+  const comparePreset = useMemo(
+    () => (compareKey ? parseCompare(sp) : null),
+    [compareKey],  // eslint-disable-line react-hooks/exhaustive-deps
+  )
   // 「關係網」分頁本身就能導覽所有主題,收起左側清單,把寬度留給圖
   const graphView = !tid && sp.get('view') === 'graph'
   const [builderOpen, setBuilderOpen] = useState(false)
@@ -750,7 +765,20 @@ export default function TopicsPage() {
     setAugmentTarget(undefined)
     setBuilderOpen(true)
   }
-  const openAugment = (t: TopicDetail) => {
+  useEffect(() => {
+    if (comparePreset) { setAugmentTarget(undefined); setBuilderOpen(true) }
+  }, [comparePreset])
+  const closeBuilder = () => {
+    setBuilderOpen(false)
+    if (comparePreset) {
+      const next = new URLSearchParams(sp)
+      next.delete('compare'); next.delete('q')
+      setSp(next, { replace: true })
+    }
+  }
+  const [augmentPreset, setAugmentPreset] = useState<ComparePreset | undefined>(undefined)
+  const openAugment = (t: TopicDetail, addIds?: string[]) => {
+    setAugmentPreset(addIds?.length ? { question: t.question || t.name, ids: addIds, dropped: 0 } : undefined)
     setAugmentTarget({
       id: t.id,
       name: t.name,
@@ -792,8 +820,9 @@ export default function TopicsPage() {
       </div>
       <FusionBuilder
         open={builderOpen}
-        onClose={() => setBuilderOpen(false)}
+        onClose={closeBuilder}
         existingTopic={augmentTarget}
+        preset={augmentTarget ? augmentPreset : comparePreset ?? undefined}
       />
     </div>
   )

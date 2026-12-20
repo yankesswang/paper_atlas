@@ -10,6 +10,7 @@ import ObsidianNote from './ObsidianNote'
 import Crumbs from './Crumbs'
 import PeelDrawer, { type DrillFrame } from './PeelDrawer'
 import SynthesisMap from './SynthesisMap'
+import FusionUpdates from './FusionUpdates'
 
 type SynTab = 'overview' | 'matrix' | 'raw'
 
@@ -124,7 +125,7 @@ export default function SynthesisView({
   onToggleRail,
 }: {
   data: TopicDetail
-  onAugment: () => void
+  onAugment: (addIds?: string[]) => void
   railCollapsed?: boolean
   onToggleRail?: () => void
 }) {
@@ -267,11 +268,12 @@ export default function SynthesisView({
                 </span>
               )}
             </div>
-            <button type="button" className="btn btn-primary btn-sm" onClick={onAugment}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => onAugment()}>
               <Plus size={15} />增量加入新筆記
             </button>
           </div>
 
+          <FusionUpdates tid={data.id} onAdd={(ids) => onAugment(ids)} />
           {data.question && <div className="syn-question">{data.question}</div>}
           <h1>{data.name}</h1>
 

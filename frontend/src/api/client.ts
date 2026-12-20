@@ -4,7 +4,7 @@ import type {
   MapPoint, PaperDetail, SearchResponse, Stats, TreeNode, Paper,
   BatchConference, BatchSettings, ConferenceScope, FacetValue, GccJob, Job, ProbeInput, StandaloneBatch, ProbeResult, VenueInput, VenuesResponse, CalendarResponse,
   LibraryResponse, LibraryItem, LibraryPatch, LibraryCollection,
-  FusionCandidate, FusionClaim, SynthesisMatrix, SynthesisRelation,
+  FusionCandidate, FusionClaim, FusionReadiness, SynthesisMatrix, SynthesisRelation,
   SynthesisInsightBlock, SynthesisRevision, SynthesisConceptRef,
   UserNote, ConceptPageSummary, ConceptPageDetail, LintReport,
   PaperSectionsResponse, SynthesisHypothesis, HypothesisStatus,
@@ -75,6 +75,7 @@ export interface ChatTurn {
 }
 
 export interface AskOpts {
+  reasoning_effort?: 'off'
   note?: { conf: string; id: string }
   confs?: string[]
   types?: string[]
@@ -566,6 +567,12 @@ export async function getFusionCandidates(q = '', conf = '', limit = 40) {
   return data
 }
 
+/** 比較前的就緒檢查：哪些論文已有深度筆記、哪些還在補。 */
+export async function getFusionReadiness(paperIds: string[]) {
+  const { data } = await api.post<FusionReadiness>('/api/knowledge/readiness', { paper_ids: paperIds })
+  return data
+}
+
 export async function startFusion(body: {
   question: string; paper_ids: string[]; title?: string; model?: string
 }) {
@@ -716,5 +723,26 @@ export async function resolveRepoPaths(repo: string, texts: string[]) {
 
 export async function getRepoFile(repo: string, path: string) {
   const { data } = await api.get<RepoFile>(`${repoUrl(repo)}/file`, { params: { path } })
+  return data
+}
+
+// ── 回訪提醒：問題融合可加入的新論文 ──
+export interface FusionUpdatePaper { id: string; conf: string; pid: string; title: string; title_zh: string; venue: string }
+export async function getFusionUpdateCounts() {
+  const { data } = await api.get<{ items: Record<string, number>; pending: boolean }>('/api/knowledge/fusion-updates')
+  return data
+}
+export async function getFusionUpdates(tid: string) {
+  const { data } = await api.get<{ items: FusionUpdatePaper[] }>(`/api/knowledge/fusion-updates/${encodeURIComponent(tid)}`)
+  return data.items
+}
+export async function markFusionUpdatesSeen(topicId: string) {
+  await api.post('/api/knowledge/fusion-updates/seen', { topic_id: topicId })
+}
+
+// ── 依需求補筆記：常被問答引用、但還沒有深度筆記的論文 ──
+export interface NoteDemandItem { id: string; conf: string; pid: string; title: string; title_zh: string; venue: string; cited: number }
+export async function getNoteDemand(limit = 20) {
+  const { data } = await api.get<{ items: NoteDemandItem[]; turns: number }>('/api/knowledge/note-demand', { params: { limit } })
   return data
 }

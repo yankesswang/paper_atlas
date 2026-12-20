@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   ChatCircleText, Funnel, MapTrifold, TreeStructure, Lightbulb, ChartBar,
-  Sun, Moon, Desktop, Compass, Buildings, CalendarDots, BookmarksSimple, Sparkle, Graph, Books, List, X, NewspaperClipping, ListChecks, NotePencil, GithubLogo, Intersect, Gear, type Icon,
+  Sun, Moon, Desktop, Compass, Buildings, CalendarDots, BookmarksSimple, Sparkle, Graph, Books, List, X, NewspaperClipping, ListChecks, NotePencil, GithubLogo, Intersect, Gear, PenNib, type Icon,
 } from '@phosphor-icons/react'
 import { useTheme, type ThemePref } from '../theme'
 import { useNewTabLinks } from './newTabLinks'
+import CompareTray from './CompareTray'
 
 const NAV: { label: string; items: { to: string; label: string; icon: Icon }[] }[] = [
   { label: '每日動態', items: [
@@ -32,6 +33,7 @@ const NAV: { label: string; items: { to: string; label: string; icon: Icon }[] }
     { to: '/stats', label: '統計全景', icon: ChartBar },
   ] },
   { label: '工作', items: [
+    { to: '/writing', label: '寫作助手', icon: PenNib },
     { to: '/x-articles', label: 'X 長文工作台', icon: NotePencil },
     { to: '/jobs', label: '進度中心', icon: ListChecks },
     { to: '/settings', label: '系統設定', icon: Gear },
@@ -122,6 +124,7 @@ export default function Layout() {
       </aside>
       <main id="main" className="app-main" ref={mainRef} tabIndex={-1}>
         <Outlet />
+        <CompareTray />
       </main>
     </div>
   )

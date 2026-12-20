@@ -6,6 +6,7 @@ import { ArrowsCounterClockwise, ArrowSquareOut, Graph, X } from '@phosphor-icon
 import { getMap } from '../api/client'
 import { openInNewTab } from '../components/newTabLinks'
 import { paperHref } from '../components/PaperCard'
+import { CompareToggle } from '../components/CompareTray'
 import { ErrorState, PageHead, Spinner, fmt } from '../components/ui'
 import { CHART_FONT, confLabel, useChartTokens } from '../theme'
 import type { MapPoint } from '../types'
@@ -359,6 +360,7 @@ export default function MapPage() {
                   <button type="button" className="btn btn-sm" onClick={() => nav(`/knowledge?tab=focus&focus=${encodeURIComponent(`${sel[2]}:${sel[6]}`)}`)} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                     <Graph size={13} /> 看知識網脈絡
                   </button>
+                  <CompareToggle item={{ id: `${sel[2]}:${sel[6]}`, title: titleOf(sel) }} />
                 </div>
 
                 {neighbors.length > 0 && (
