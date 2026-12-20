@@ -17,6 +17,8 @@ import time
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from pipelines import cloud_llm
+
 CARD_SPEC_SYS = """你是科普視覺編輯。請將這篇論文濃縮成「非該領域專家也能 10 秒看懂」的資訊圖 JSON。
 
 嚴格規則：
@@ -497,7 +499,10 @@ def generate_overview_card(note_md: str, title: str, venue: str,
         }
         if reasoning_effort and ":18089" not in chat_api:
             body["reasoning_effort"] = reasoning_effort
-        resp = _post_json(f"{chat_api.rstrip('/')}/chat/completions", body, timeout=180, token=token)
+        if cloud_llm.split(chat_model):
+            resp = cloud_llm.complete(body, timeout=180)
+        else:
+            resp = _post_json(f"{chat_api.rstrip('/')}/chat/completions", body, timeout=180, token=token)
         raw = (resp["choices"][0]["message"].get("content") or "").strip()
         m = re.search(r"\{.*\}", raw, re.S)
         if not m:

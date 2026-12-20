@@ -3,6 +3,7 @@
 把原 rag/server.py 的 `_post` / `chat` / `_emb_query` 邏輯(打 OpenAI 相容端點的
 /chat/completions 與 /embeddings)封裝成可替換的 provider，並支援：
 - 針對長文寫作動態覆寫 `temperature`、`reasoning_effort` 與 `model`
+- 雲端模型 (`openai:…` / `gemini:…` / `openrouter:…`)，見 pipelines/cloud_llm.py
 - 選用本機已登入的 Claude Code Headless (`claude:sonnet` / `claude:opus` / `claude:haiku`) 作為寫作引擎
 """
 from __future__ import annotations
@@ -20,6 +21,8 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import numpy as np
+
+from pipelines import cloud_llm
 
 
 def _estimate_prompt_tokens(system: str, user: str) -> int:
@@ -191,6 +194,7 @@ def stream_answer(llm: LLMProvider, prep: dict) -> Iterator[str]:
         try:
             for chunk in llm.chat_stream(
                 prep["system"], "", prep.get("max_tokens", 8192),
+                reasoning_effort=prep.get("reasoning_effort"),
                 model=prep["model"], messages=messages, sla_class="realtime", priority=10,
             ):
                 if attempt and not emitted:
@@ -323,6 +327,11 @@ class LMStudioProvider:
             msg_list.append({"role": "user", "content": user})
         all_user_text = "\n".join(m.get("content", "") for m in msg_list[1:])
 
+        if cloud_llm.split(eff_model):
+            return cloud_llm.text({"model": eff_model, "messages": msg_list, "max_tokens": max_tokens,
+                                   "temperature": temperature, "reasoning_effort": eff_reasoning},
+                                  timeout=eff_timeout)
+
         if num_ctx is None:
             p_toks = _estimate_prompt_tokens(system, all_user_text)
             # Keep 27B/35B models inside 32k KV cache on 24GB GPUs whenever prompt fits with >=4.5k headroom
@@ -379,32 +388,40 @@ class LMStudioProvider:
             msg_list.extend(messages)
         else:
             msg_list.append({"role": "user", "content": user})
-        all_user_text = "\n".join(m.get("content", "") for m in msg_list[1:])
-        p_toks = _estimate_prompt_tokens(system, all_user_text)
-        if p_toks <= 28000 and p_toks + max_tokens > 32768:
-            max_tokens = max(4096, 32768 - p_toks)
-        eff_ctx = estimate_num_ctx(system, all_user_text, max_tokens)
-        payload: dict[str, Any] = {
-            "model": eff_model,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-            "num_ctx": eff_ctx,
-            "context_length": eff_ctx,
-            "timeout_seconds": eff_timeout,
-            "stream": True,
-            "messages": msg_list,
-        }
-        if eff_reasoning and eff_reasoning != "auto":
-            payload["reasoning_effort"] = eff_reasoning
-        if sla_class:
-            payload["sla_class"] = sla_class
-        if priority is not None:
-            payload["priority"] = priority
-        headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
-        if self.api_token:
-            headers["Authorization"] = f"Bearer {self.api_token}"
-        req = Request(f"{self.api}/chat/completions", data=json.dumps(payload).encode(), headers=headers)
-        with urlopen(req, timeout=eff_timeout + 45) as resp:
+        if cloud_llm.split(eff_model):
+            response = cloud_llm.open_chat(
+                {"model": eff_model, "messages": msg_list, "max_tokens": max_tokens, "stream": True,
+                 "temperature": temperature, "reasoning_effort": eff_reasoning},
+                timeout=eff_timeout,
+            )
+        else:
+            all_user_text = "\n".join(m.get("content", "") for m in msg_list[1:])
+            p_toks = _estimate_prompt_tokens(system, all_user_text)
+            if p_toks <= 28000 and p_toks + max_tokens > 32768:
+                max_tokens = max(4096, 32768 - p_toks)
+            eff_ctx = estimate_num_ctx(system, all_user_text, max_tokens)
+            payload: dict[str, Any] = {
+                "model": eff_model,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+                "num_ctx": eff_ctx,
+                "context_length": eff_ctx,
+                "timeout_seconds": eff_timeout,
+                "stream": True,
+                "messages": msg_list,
+            }
+            if eff_reasoning and eff_reasoning != "auto":
+                payload["reasoning_effort"] = eff_reasoning
+            if sla_class:
+                payload["sla_class"] = sla_class
+            if priority is not None:
+                payload["priority"] = priority
+            headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
+            if self.api_token:
+                headers["Authorization"] = f"Bearer {self.api_token}"
+            req = Request(f"{self.api}/chat/completions", data=json.dumps(payload).encode(), headers=headers)
+            response = urlopen(req, timeout=eff_timeout + 45)
+        with response as resp:
             ctype = (resp.headers.get("Content-Type") or "").lower()
             if "text/event-stream" not in ctype:
                 d = json.loads(resp.read().decode("utf-8", errors="replace"))

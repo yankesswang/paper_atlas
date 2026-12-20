@@ -32,6 +32,7 @@ from urllib.request import Request, urlopen
 from pymongo import ASCENDING
 
 
+from pipelines import cloud_llm
 from pipelines.paths import ROOT
 from rag.db import get_db as get_db
 from tagging.llm import parse_json
@@ -151,9 +152,12 @@ def make_llm_caller(
             body["messages"][1]["content"] = prompt_user
             data = json.dumps(body, ensure_ascii=False).encode("utf-8")
             try:
-                req = Request(f"{api}/chat/completions", data=data, headers=headers)
-                with urlopen(req, timeout=300) as resp:
-                    payload = json.load(resp)
+                if cloud_llm.split(model):
+                    payload = cloud_llm.complete(body, timeout=300)
+                else:
+                    req = Request(f"{api}/chat/completions", data=data, headers=headers)
+                    with urlopen(req, timeout=300) as resp:
+                        payload = json.load(resp)
                 content = (payload["choices"][0]["message"].get("content") or "").strip()
                 parsed = parse_json(content)
                 if isinstance(parsed, list):
