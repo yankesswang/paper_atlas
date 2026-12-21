@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import ReactECharts from 'echarts-for-react'
 import { getStats } from '../api/client'
 import { ErrorState, PageHead, TextSkeleton, fmt } from '../components/ui'
+import ProductMetrics from '../components/ProductMetrics'
 import { CHART_FONT, useChartTokens } from '../theme'
 
 type Row = [string, number]
@@ -66,6 +67,8 @@ export default function StatsPage() {
           </div>
         ))}
       </div>
+
+      <ProductMetrics />
 
       {isLoading && <div className="panel chart-card"><TextSkeleton lines={8} /></div>}
       {data && (

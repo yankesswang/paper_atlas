@@ -53,6 +53,9 @@ def ensure_indexes(database=None) -> None:
             if exc.code != 27:  # another writer already dropped the old index
                 raise
     papers.create_index("title_key", name="title_key_lookup")
+    database = get_db() if database is None else database
+    database.events.create_index([("at", ASCENDING)])          # 產品指標依時間彙總
+    database.claim_locations.create_index([("paper_id", ASCENDING)])  # 主張的原文頁碼快取
 
 
 def papers_count() -> int:

@@ -23,6 +23,7 @@ def test_note_catalog_filters_special_purpose_models_and_merges_vision_capabilit
     }]
     responses = {"/api/v1/models?only_available=true": catalog, "/api/v1/nodes": nodes}
     monkeypatch.setattr(gcc, "_get", responses.__getitem__)
+    monkeypatch.setattr(gcc.cloud_llm, "catalog", lambda: [])
 
     entries = gcc.note_models()
     chat = {model["id"]: model for model in entries["chat"]}

@@ -194,6 +194,21 @@ def get_repo(owner: str, name: str) -> dict[str, Any]:
     return _public(doc)
 
 
+@router.get("/{owner}/{name}/papers")
+def repo_papers(owner: str, name: str) -> dict[str, Any]:
+    """論文對照程式碼：論文庫中 code_url 指向這個 repo 的論文。"""
+    import re
+
+    key = _key(owner, name)
+    pat = re.compile(rf"github\.com/{re.escape(key)}(?:\.git)?/?(?:[#?].*)?$", re.I)
+    rows = get_db().papers.find({"code_url": {"$regex": re.escape(key.split("/")[1]), "$options": "i"}},
+                                {"conf": 1, "id": 1, "title": 1, "title_zh": 1, "venue": 1, "code_url": 1, "note_path": 1})
+    items = [{"conf": d["conf"], "id": str(d["id"]), "title": d.get("title", ""), "title_zh": d.get("title_zh") or "",
+              "venue": d.get("venue") or "", "has_note": bool(d.get("note_path"))}
+             for d in rows if pat.search(str(d.get("code_url") or "").strip())]
+    return {"items": items[:20]}
+
+
 @router.post("/{owner}/{name}/lesson")
 def lesson_only(owner: str, name: str, request: Request):
     key = _key(owner, name)

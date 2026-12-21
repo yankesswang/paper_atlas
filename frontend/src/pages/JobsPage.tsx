@@ -9,6 +9,7 @@ import { Empty, ErrorState, PageHead, Spinner, errMsg } from '../components/ui'
 import { noteProgressLabel } from '../jobProgress'
 import { modelDisplayName } from '../modelName'
 import type { BatchConference, BatchSettings, ConferenceScope, GccJob, Job, StandaloneBatch } from '../types'
+import NoteDemand from '../components/NoteDemand'
 
 const STATUS = {
   queued: { label: '排隊中', style: 'tag-acc' },
@@ -426,6 +427,7 @@ export default function JobsPage() {
       {inputs.data && conferences.data && <StartBatch conferences={conferences.data}
         occupied={inputs.data.occupied_conferences} maxSize={inputs.data.max_size}
         blocked={!jobs.data || current.length > 0} refresh={refresh} />}
+      <NoteDemand blocked={!jobs.data || current.length > 0} onStarted={() => void refresh()} />
       {conferences.isPending && <Spinner label="正在取得會議清單…" />}
       {conferences.isError && <ErrorState error={conferences.error} onRetry={() => void conferences.refetch()} />}
       {inputs.isError && <ErrorState error={inputs.error} onRetry={() => void inputs.refetch()} />}

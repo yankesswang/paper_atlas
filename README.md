@@ -61,6 +61,12 @@ uvicorn app.main:app --host 0.0.0.0 --port 8777
 啟動時會取得工作目錄的 `.cache/job-runner.lock`，並在 MongoDB 登記工作目錄。另一個程序會在復原工作前被拒絕。
 異常中斷後，請從原工作目錄重新啟動並保留鎖檔，讓後端在上次的子程序退出後復原。若原工作目錄已無法使用，須先確認原後端和子程序均已停止，再由管理者解除資料庫 `runner_locks` 裡的 `paper-atlas-runner` 紀錄。
 
+### 雲端模型(OpenAI / Gemini / OpenRouter)
+
+在 `backend/.env` 填入 `OPENAI_API_KEY`、`GEMINI_API_KEY` 或 `OPENROUTER_API_KEY`，重啟後端，問答、論文問答、筆記融合與深度筆記的模型選單就會多出對應型號。模型 id 為 `供應商:型號`（如 `openai:<型號>`），`CHAT_MODEL`、`NOTE_CHAT_MODEL`、`REPO_FALLBACK_MODEL` 等設定也可以直接使用。
+
+OpenAI 與 Gemini 的清單向供應商查詢，可用 `OPENAI_MODELS` / `GEMINI_MODELS` 指定；OpenRouter 必須填 `OPENROUTER_MODELS`。Embedding 仍使用本機模型。命令列的匯入與知識圖譜腳本（`--api` 參數者）尚未全部支援雲端模型。使用雲端模型時，問題、論文內容與筆記會送到該供應商，並依用量計費。
+
 ### 前端(React + Vite)
 
 需 Node ≥ 18（本機用 `nvm use 22`）。dev proxy 已把 `/api`、`/figs` 轉到 `:8777`。

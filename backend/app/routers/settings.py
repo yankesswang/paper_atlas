@@ -1,6 +1,7 @@
 """系統設定 API：Embedding 模型管理、建置索引與熱切換。"""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -143,12 +144,14 @@ def profile_by_id(pid: str) -> dict[str, Any] | None:
     return next((p for p in embedding_profiles() if p["id"] == pid), None)
 
 
-def _check_online(api: str) -> bool:
+def _served_models(api: str) -> set[str] | None:
+    """端點 /models 實際列出的模型 ID；連不上回傳 None。"""
     try:
         with urlopen(f"{api.rstrip('/')}/models", timeout=1.5) as r:
-            return r.status == 200
+            rows = json.load(r).get("data") or []
+        return {str(row.get("id")) for row in rows if isinstance(row, dict)}
     except Exception:  # noqa: BLE001
-        return False
+        return None
 
 
 def _is_proc_running() -> bool:
@@ -181,11 +184,15 @@ def _build_status(store: Store) -> dict[str, Any]:
     db = get_db()
     total_papers = len(store.meta)
     profiles = []
-    online_cache: dict[str, bool] = {}
+    served_cache: dict[str, set[str] | None] = {}
     for p in embedding_profiles():
         api = p["api"]
-        if api not in online_cache:
-            online_cache[api] = _check_online(api)
+        if api not in served_cache:
+            served_cache[api] = _served_models(api)
+        online = p["model"] in (served_cache[api] or ())
+        # 只列端點真的有提供的模型；目前使用中的即使離線也保留，才看得到狀態。
+        if not online and store.emb_profile != p["id"]:
+            continue
         if p["id"] == "nomic-v1.5":
             indexed = total_papers
         else:
@@ -200,7 +207,7 @@ def _build_status(store: Store) -> dict[str, Any]:
             "indexed": indexed,
             "total": total_papers,
             "ready": indexed >= total_papers and total_papers > 0,
-            "online": online_cache[api],
+            "online": online,
             "active": store.emb_profile == p["id"],
         })
 
@@ -263,8 +270,8 @@ def start_reindex(req: ReindexIn, store: Store = Depends(get_store)) -> dict[str
         raise HTTPException(404, f"未知的 embedding 模型：{req.profile_id}")
     if prof["id"] == "nomic-v1.5":
         raise HTTPException(400, "nomic-v1.5 為內建舊索引，不需透過此按鈕重建。")
-    if not _check_online(prof["api"]):
-        raise HTTPException(502, f"Embedding 端點 {prof['api']} 目前無法連線，請先確認服務已啟動。")
+    if prof["model"] not in (_served_models(prof["api"]) or ()):
+        raise HTTPException(502, f"Embedding 端點 {prof['api']} 目前沒有提供 {prof['model']}，請先確認服務與模型已啟動。")
     with _PROC_LOCK:
         if _REINDEX_PROC is not None and _REINDEX_PROC.poll() is None:
             raise HTTPException(409, "已有另一個索引建置任務正在執行中，請稍候完成。")

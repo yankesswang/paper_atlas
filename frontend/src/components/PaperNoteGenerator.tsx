@@ -18,7 +18,7 @@ export default function PaperNoteGenerator({ conf, id }: { conf: string; id: str
     refetchInterval: (query) => isRunning(query.state.data) ? 2000 : false,
   })
   const running = isRunning(job.data)
-  const models = useQuery({ queryKey: ['gcc-note-models'], queryFn: getNoteModels, staleTime: 30_000 })
+  const models = useQuery({ queryKey: ['gcc-note-models'], queryFn: getNoteModels, staleTime: 30_000, retry: false })
   const selected = {
     chat: chat ?? models.data?.defaults.chat ?? '',
     vision: vision ?? models.data?.defaults.vision ?? '',
@@ -65,7 +65,11 @@ export default function PaperNoteGenerator({ conf, id }: { conf: string; id: str
       ) : (
         <form onSubmit={(e) => { e.preventDefault(); if (canGenerate && !generate.isPending) generate.mutate() }}>
           {models.isPending && <p className="helper" role="status">正在取得 GCC 可用模型…</p>}
-          {models.isError && <p className="field-err" role="alert">無法取得 GCC 模型清單。</p>}
+          {models.isError && (
+            <p className="helper" role="status">
+              GCC 目前未連線，暫時無法生成深度筆記；不影響瀏覽既有筆記與其他功能。
+            </p>
+          )}
           {models.data && (
             <div className="field-grid">
               <NoteModelSelect label="文字模型" models={models.data.chat} value={selected.chat}

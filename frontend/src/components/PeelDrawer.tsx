@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   ArrowLeft, ArrowRight, ArrowsOutSimple, BookOpen, CaretRight,
   Check, CheckCircle, Prohibit, Sparkle, Stack, Warning, X,
 } from '@phosphor-icons/react'
 import { getConceptPage, getPaperSections, type TopicPaper } from '../api/client'
+import { locateClaims } from '../api/writing'
 import type { FusionClaim } from '../types'
 import ObsidianNote from './ObsidianNote'
 import { paperHref } from './PaperCard'
@@ -229,6 +230,9 @@ function PaperLayer({
   const [tab, setTab] = useState<'claims' | 'sections'>(highlightSection ? 'sections' : 'claims')
   const [activeHint, setActiveHint] = useState<string | undefined>(highlightSection)
   const hitRef = useRef<HTMLDivElement | null>(null)
+  // 主張 → 原文頁碼：按需比對（首次要下載並索引 PDF，所以不自動跑）
+  const locateM = useMutation({ mutationFn: () => locateClaims(paperId) })
+  const located = locateM.data?.paper_id === paperId ? locateM.data.locations : {}
 
   useEffect(() => {
     setActiveHint(highlightSection)
@@ -295,6 +299,15 @@ function PaperLayer({
 
       {tab === 'claims' ? (
         <div className="peel-claims-list">
+          {claims.length > 0 && claims.some((c) => !c.pdf && !located[c.id]) && (
+            <div className="peel-locate">
+              <button type="button" className="btn btn-sm" disabled={locateM.isPending} onClick={() => locateM.mutate()}>
+                {locateM.isPending ? '正在比對原文…' : '在原文 PDF 中定位這些主張'}
+              </button>
+              {locateM.data && <span className="dim">找到 {locateM.data.found} / {locateM.data.total} 條的頁碼</span>}
+              {locateM.isError && <span className="dim">讀不到這篇的原文 PDF，請改看筆記章節。</span>}
+            </div>
+          )}
           {claims.length === 0 ? (
             <p className="dim">尚未抽取結構化主張，請切到「原筆記章節」閱讀全文。</p>
           ) : (
@@ -321,6 +334,14 @@ function PaperLayer({
                         定位至：{c.location.section} →
                       </button>
                     )}
+                    {(() => {
+                      const loc = c.pdf ?? (located[c.id]?.found ? { page: located[c.id].page!, url: located[c.id].url } : null)
+                      return loc && (
+                        <a className="peel-pdf" href={loc.url} target="_blank" rel="noreferrer">
+                          原文第 {loc.page} 頁
+                        </a>
+                      )
+                    })()}
                     {c.verified ? (
                       <span className="syn-ver ok"><CheckCircle size={13} />核對通過</span>
                     ) : (

@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { GithubLogo, NotePencil } from '@phosphor-icons/react'
 import type { Paper } from '../types'
 import { PaperLibraryActions } from './library'
+import { CompareToggle } from './CompareTray'
 
 export const paperHref = (conf: string, id: string | number) =>
   `/paper/${encodeURIComponent(conf)}/${encodeURIComponent(String(id))}`
@@ -54,6 +55,16 @@ export default function PaperCard({ p, index }: { p: Paper; index?: number }) {
             <GithubLogo size={14} />GitHub
           </a>
         )}
+        {(() => {
+          const m = p.code_url?.match(/github\.com\/([^/]+\/[^/?#]+)/i)
+          return m && (
+            <Link className="btn btn-sm" to={`/repos?repo=${encodeURIComponent(m[1].replace(/\.git$/, ''))}`}
+              onClick={(e) => e.stopPropagation()} title="用 Repo 解析拆解程式碼">
+              解析 Repo
+            </Link>
+          )
+        })()}
+        <CompareToggle item={{ id: `${p.conf}:${p.id}`, title: p.title_zh || p.title }} />
         {/* 一顆「寫文章」:到寫作頁再選短文 / 長文(原本兩顆按鈕太擠) */}
         <Link
           className="btn btn-sm"

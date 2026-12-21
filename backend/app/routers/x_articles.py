@@ -19,10 +19,12 @@ from pydantic import BaseModel, ValidationError
 from urllib.parse import quote
 
 import arthur_x_article as xa
+from pipelines import cloud_llm
 
 from .. import article_images, article_review, hook_cache, llm as llm_mod
 from ..config import settings
 from ..deps import get_store
+from ..gcc import note_models
 from ..store import Store
 
 router = APIRouter(prefix="/api/x-articles", tags=["x-articles"])
@@ -311,21 +313,32 @@ def api_config() -> dict[str, Any]:
     c = _cfg()
     inst = xa.load_instructions(c)
     claude_ok = llm_mod.find_claude_binary() is not None
-    default_writer = (
-        settings.WRITER_MODEL.strip()
-        or ("claude:sonnet" if claude_ok else (settings.CHAT_MODEL or "qwen3.8-27b").strip())
-    )
+    # 本機選項一律取自 GCC 模型清單（只列 GCC 回報可用的），不再寫死 CHAT_MODEL。
+    try:
+        catalog = note_models()
+    except (OSError, ValueError, KeyError, TypeError):
+        catalog = {"chat": [], "defaults": {}}
+    engine_options = [
+        {"id": m["id"] if cloud_llm.split(m["id"]) else f"gcc:{m['id']}",
+         "label": m["label"] if cloud_llm.split(m["id"]) else f"本機 GCC（{m['label']}）"}
+        for m in catalog.get("chat") or []
+    ]
+    gcc_default = str((catalog.get("defaults") or {}).get("chat") or "")
+    gcc_default = re.sub(r"^(?:lmstudio|ollama|vllm|llamacpp|gcc):", "", gcc_default)
     writer_options: list[dict[str, str]] = []
     if claude_ok:
         writer_options.extend([
             {"id": "", "label": "Claude Sonnet（預設 · 真人語感最佳）"},
             {"id": "claude:opus", "label": "Claude Opus（深度拆解 · 最高品質）"},
-            {"id": f"gcc:{settings.CHAT_MODEL}", "label": f"本機 GCC（{settings.CHAT_MODEL}）"},
         ])
     else:
-        writer_options.append(
-            {"id": "", "label": f"本機 GCC（{settings.CHAT_MODEL}）"}
-        )
+        # 沒有 Claude 時把 GCC 預設模型排第一，前端以第一個選項為預設。
+        engine_options.sort(key=lambda o: o["id"] != f"gcc:{gcc_default}")
+    writer_options.extend(engine_options)
+    default_writer = (
+        settings.WRITER_MODEL.strip()
+        or ("claude:sonnet" if claude_ok else (writer_options[0]["id"] if writer_options else ""))
+    )
     return {
         "package": "arthur_x_article",
         "vault_dir": c.vault_dir,

@@ -6,6 +6,8 @@ import re
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from pipelines import cloud_llm
+
 from .config import settings
 
 _TEXT_RUNTIMES = {"lmstudio", "ollama", "vllm", "llamacpp"}
@@ -38,6 +40,11 @@ def _model_type(model: dict) -> str:
     return str(model.get("model_type") or "llm").lower().replace("_", "-")
 
 
+def is_chat_model(model: dict) -> bool:
+    hints = " ".join(str(model.get(k) or "") for k in ("id", "runtime_model", "display_name"))
+    return _model_type(model) in _CHAT_TYPES and not _NON_NOTE_MODEL.search(hints)
+
+
 def _supports_vision(model: dict) -> bool:
     if isinstance(model.get("supports_vision"), bool):
         return model["supports_vision"]
@@ -63,7 +70,7 @@ def _vision_on_online_nodes() -> set[tuple[str, str]]:
     }
 
 
-def note_models() -> dict:
+def _gcc_note_models() -> dict:
     catalog = _get("/api/v1/models?only_available=true")
     if not isinstance(catalog, list):
         raise ValueError("GCC model catalog must be a list")
@@ -74,13 +81,10 @@ def note_models() -> dict:
     for model in catalog:
         runtime = model["runtime"]
         if (runtime not in _TEXT_RUNTIMES or not model["available"] or model.get("hidden")
-                or _model_type(model) not in _CHAT_TYPES):
+                or not is_chat_model(model)):
             continue
         model_id = model["id"]
         name = model_id.removeprefix(f"{runtime}:")
-        hints = f"{name} {model.get('runtime_model') or ''} {model.get('display_name') or ''}"
-        if _NON_NOTE_MODEL.search(hints):
-            continue
         label = model.get("display_name") or name
         group = chat.setdefault(name, {"id": name, "label": label, "runtime": "gcc", "runtimes": []})
         if runtime not in group["runtimes"]:
@@ -95,6 +99,20 @@ def note_models() -> dict:
 
     return {"chat": list(chat.values()), "vision": list(vision.values()),
             "defaults": {"chat": settings.NOTE_CHAT_MODEL, "vision": settings.NOTE_VISION_MODEL}}
+
+
+def note_models() -> dict:
+    """GCC 本機模型加上雲端模型；GCC 未連線但有雲端金鑰時仍可生成筆記。"""
+    cloud = [{"id": m["id"], "label": m["label"], "runtime": m["provider"], "runtimes": [m["provider"]]}
+             for m in cloud_llm.catalog()]
+    try:
+        local = _gcc_note_models()
+    except (OSError, ValueError, KeyError, TypeError):
+        if not cloud:
+            raise
+        local = {"chat": [], "vision": [],
+                 "defaults": {"chat": cloud[0]["id"], "vision": cloud[0]["id"]}}
+    return {**local, "chat": local["chat"] + cloud, "vision": local["vision"] + cloud}
 
 
 _TITLE_LINE = re.compile(r"^(?:Paper|Title|標題|新論文)[：:]\s*(.+)$", re.I)

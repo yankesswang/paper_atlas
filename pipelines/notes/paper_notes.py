@@ -27,6 +27,7 @@ from hashlib import sha256
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from pipelines import cloud_llm
 from pipelines.notes import note_progress
 from pipelines.paths import CONFERENCE_NOTES as NOTES_ROOT
 from pipelines.paths import ROOT
@@ -146,6 +147,9 @@ def describe_figures(api: str, model: str, figs: list[dict], title: str, *, on_f
                 from tagging.llm import gcc_chat
                 f["vision"] = gcc_chat(api, json.loads(body), os.environ.get("NOTE_VLM_API_TOKEN", ""))
                 return
+            if cloud_llm.split(model):
+                f["vision"] = cloud_llm.text(json.loads(body), timeout=300)
+                return
             with urlopen(req, timeout=300) as r:
                 f["vision"] = (json.load(r)["choices"][0]["message"]["content"] or "").strip()
         except (NoteCancelled, NoteTrackingError):
@@ -227,6 +231,8 @@ def chat(api: str, model: str, system: str, user: str, max_tokens: int = 4000, *
         if not out:
             raise RuntimeError("模型未輸出筆記正文。")
         return out
+    if cloud_llm.split(model):
+        return cloud_llm.text(json.loads(body), timeout=1200)
     req = Request(f"{api}/chat/completions", data=body, headers=headers)
     from urllib.error import HTTPError
     for attempt in range(4):  # 共用伺服器 context 被其他請求佔滿時回 400 → 退避重試
@@ -881,6 +887,8 @@ def make_note(row: dict, venue: str, api: str, model: str,
 
 def _resolve_model(api: str, want: str) -> str:
     """各端點 model id 可能不同(openai/gpt-oss-20b vs gpt-oss-20b)→ 查 /models 對尾綴。"""
+    if cloud_llm.split(want):
+        return want
     try:
         with urlopen(Request(f"{api}/models"), timeout=10) as r:
             ids = [m["id"] for m in json.load(r).get("data", [])]

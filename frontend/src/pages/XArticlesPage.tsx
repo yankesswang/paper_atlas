@@ -354,7 +354,9 @@ export default function XArticlesPage() {
         linkedin_voice_count: Number(c.data?.instructions?.linkedin_voice_count || 0),
       })
       if (Array.isArray(c.data?.writer?.options)) {
-        setWriterOptions(c.data.writer.options)
+        const opts: WriterOption[] = c.data.writer.options
+        setWriterOptions(opts)
+        setWriterModel(cur => (opts.some(o => o.id === cur) || !opts.length ? cur : opts[0].id))
       }
       const list: VaultPostSummary[] = p.data?.posts || []
       setPosts(list)

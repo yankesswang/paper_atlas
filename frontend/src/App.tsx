@@ -22,6 +22,7 @@ const TopicsPage = lazy(() => import('./pages/TopicsPage'))
 const DigestPage = lazy(() => import('./pages/DigestPage'))
 const JobsPage = lazy(() => import('./pages/JobsPage'))
 const XArticlesPage = lazy(() => import('./pages/XArticlesPage'))
+const WritingPage = lazy(() => import('./pages/WritingPage'))
 const ReposPage = lazy(() => import('./pages/ReposPage'))
 const NewsPage = lazy(() => import('./pages/NewsPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
@@ -61,6 +62,7 @@ export default function App() {
         <Route path="repos/:owner/:name" element={lazyEl(<ReposPage />)} />
         <Route path="jobs" element={lazyEl(<JobsPage />)} />
         <Route path="x-articles" element={lazyEl(<XArticlesPage />)} />
+        <Route path="writing" element={lazyEl(<WritingPage />)} />
         <Route path="settings" element={lazyEl(<SettingsPage />)} />
       </Route>
     </Routes>

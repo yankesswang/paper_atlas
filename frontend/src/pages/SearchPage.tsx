@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   ArrowClockwise, ArrowsClockwise, ArrowUp, ChatCircleText, ChatsCircle, ClockCounterClockwise,
-  FileText, MagnifyingGlass, Notebook, Plus, Sparkle, Stop, Trash, X,
+  FileText, Intersect, MagnifyingGlass, Notebook, Plus, Sparkle, Stop, Trash, X,
 } from '@phosphor-icons/react'
 import {
   askStream, getAskModels, getFacets, search,
@@ -15,6 +15,8 @@ import MarkdownMath from '../components/MarkdownMath'
 import PaperCard, { paperHref } from '../components/PaperCard'
 import { CardSkeleton, Empty, ErrorState, Spinner, fmt } from '../components/ui'
 import { AutoCrumbs } from '../components/Crumbs'
+import { COMPARE_MAX, COMPARE_MIN, citedPaperIds, compareHref } from '../compareLink'
+import { track } from '../track'
 import {
   deleteChat, getChatKey, listChats, randomId, readChat, recentQueries, saveRecent, switchChatKey, type Turn,
 } from '../api/conversations'
@@ -94,6 +96,8 @@ function AskBox({
   defaultModel,
   clearOnSubmit,
   onModel,
+  reasoningOff,
+  onReasoningOff,
   onSubmit,
   onStop,
   onMode,
@@ -108,6 +112,8 @@ function AskBox({
   defaultModel: string
   clearOnSubmit?: boolean
   onModel: (m: string) => void
+  reasoningOff: boolean
+  onReasoningOff: (off: boolean) => void
   onSubmit: (q: string) => void
   onStop?: () => void
   onMode: (m: Mode) => void
@@ -188,6 +194,18 @@ function AskBox({
             ))}
           </select>
         )}
+        {mode === 'ask' && models.some(m => m.group === '本機模型' && m.id === (model || defaultModel)) && (
+          <select
+            className="input"
+            aria-label="推理強度（Reasoning effort）"
+            value={reasoningOff ? 'off' : ''}
+            onChange={e => onReasoningOff(e.target.value === 'off')}
+            style={{ width: 'auto', padding: '4px 8px', fontSize: 12.5, height: 32 }}
+          >
+            <option value="">推理：預設</option>
+            <option value="off">推理：關閉</option>
+          </select>
+        )}
         {streaming && onStop ? (
           <button type="button" className="btn btn-sm" onClick={onStop} aria-label="停止生成"
             style={{ width: 36, padding: 0, background: '#ef4444', color: '#fff', borderColor: '#ef4444' }}>
@@ -206,6 +224,7 @@ function AskBox({
 
 export default function SearchPage() {
   const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
   const urlQ = params.get('q') ?? ''
   const mode: Mode = params.get('mode') === 'search' ? 'search' : 'ask'
 
@@ -250,6 +269,10 @@ export default function SearchPage() {
   const models = modelsQ.data?.models ?? []
   const defaultModel = modelsQ.data?.default ?? ''
   const validModel = model && (modelsQ.isLoading || models.some((m) => m.id === model)) ? model : ''
+  const activeModel = validModel || defaultModel
+  const [reasoningByModel, setReasoningByModel] = useState<Record<string, boolean>>({})
+  const reasoningOff = reasoningByModel[activeModel] ?? /^(lmstudio:)?qwen3\.8-27b$/i.test(activeModel)
+  const setReasoningOff = (off: boolean) => setReasoningByModel(prev => ({ ...prev, [activeModel]: off }))
   const pickModel = (m: string) => { setModel(m); saveModel(m) }
 
   const filterOpts: AskOpts = useMemo(() => ({
@@ -323,7 +346,7 @@ export default function SearchPage() {
       try {
         await askStream(
           text,
-          { ...filterOpts, history, note: fresh.note, conversation: {
+          { ...filterOpts, reasoning_effort: reasoningOff ? 'off' : undefined, history, note: fresh.note, conversation: {
             chat: id, turn_id: tid, position: base.length, replace: replacing ? last.id : undefined,
           } },
           (ev) => {
@@ -390,13 +413,13 @@ export default function SearchPage() {
       }).catch(() => {
         if (!cancelled) setLoadError('無法讀取這段對話，請確認同步碼或資料庫連線。')
       })
-    } else if (urlQ && (!model || !modelsQ.isLoading)) {
+    } else if (urlQ && !modelsQ.isLoading) {
       // 舊版外部提問連結。延後至 StrictMode 的第一次清理完成。
       queueMicrotask(() => { if (!cancelled) runAsk(urlQ, { baseTurns: [] }) })
     }
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, chatId, urlQ, chatKey, Boolean(model && modelsQ.isLoading && !chatId && urlQ)])
+  }, [mode, chatId, urlQ, chatKey, Boolean(modelsQ.isLoading && !chatId && urlQ)])
 
   const submit = (text: string, targetMode: Mode = mode) => {
     if (targetMode === 'search') {
@@ -514,6 +537,8 @@ export default function SearchPage() {
             models={models}
             defaultModel={defaultModel}
             onModel={pickModel}
+            reasoningOff={reasoningOff}
+            onReasoningOff={setReasoningOff}
             onSubmit={(t) => submit(t)}
             onMode={switchMode}
           />
@@ -622,6 +647,8 @@ export default function SearchPage() {
           models={models}
           defaultModel={defaultModel}
           onModel={pickModel}
+          reasoningOff={reasoningOff}
+          onReasoningOff={setReasoningOff}
           onSubmit={(t) => submit(t, 'search')}
           onMode={switchMode}
         />
@@ -732,6 +759,19 @@ export default function SearchPage() {
                             {refOpen && activeTurnId === t.id ? '收合引用' : `引用（${tCited.size}）`}
                           </button>
                         )}
+                        {!t.note && tCited.size >= COMPARE_MIN && (() => {
+                          const ids = citedPaperIds(t.sources, tCited)
+                          if (ids.length < COMPARE_MIN) return null
+                          const over = ids.length > COMPARE_MAX
+                          return (
+                            <button type="button" className="btn btn-sm"
+                              title={over ? `引用了 ${ids.length} 篇，只帶入前 ${COMPARE_MAX} 篇` : '帶著原問題與引用論文，並排比較實驗條件與結果'}
+                              onClick={() => { track('compare_open', { n: Math.min(ids.length, COMPARE_MAX) }); navigate(compareHref(t.query, ids)) }}
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                              <Intersect size={13} /> 比較引用論文（{Math.min(ids.length, COMPARE_MAX)} 篇）
+                            </button>
+                          )
+                        })()}
                         {isLast && (
                           <button type="button" className="btn btn-sm" onClick={() => runAsk(t.query, { replaceLast: true })}
                             style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -757,6 +797,8 @@ export default function SearchPage() {
               models={models}
               defaultModel={defaultModel}
               onModel={pickModel}
+              reasoningOff={reasoningOff}
+              onReasoningOff={setReasoningOff}
               onSubmit={(t) => submit(t, 'ask')}
               onStop={stopStream}
               onMode={switchMode}

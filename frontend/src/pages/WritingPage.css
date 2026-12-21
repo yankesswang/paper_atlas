@@ -1,0 +1,52 @@
+.wr-page .page-head { margin-bottom: 12px; }
+.wr-bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.wr-bar .seg { flex-wrap: wrap; }
+.wr-model { min-width: 220px; }
+.wr-hint { margin: 10px 0 12px; color: var(--txt-2); font-size: 14px; }
+.wr-panel { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+.wr-row { display: grid; grid-template-columns: 1fr 160px; gap: 12px; }
+.wr-textarea { width: 100%; resize: vertical; font-family: var(--sans); line-height: 1.6; }
+.wr-actions { display: flex; gap: 8px; }
+.wr-pending { padding: 8px 0; color: var(--txt-2); }
+.wr-sec { border-top: 1px solid var(--line); padding-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+.wr-sec-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wr-sec h2 { font-size: 16px; margin: 0; }
+.wr-sec h3 { font-size: 14px; margin: 6px 0 4px; }
+.wr-sec p { margin: 0; line-height: 1.7; }
+.wr-summary { color: var(--txt-2); font-size: 13.5px; }
+.wr-foot { font-size: 12.5px; }
+.wr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.wr-check, .wr-nov {
+  border: 1px solid var(--line); border-left-width: 4px; border-radius: var(--r-ctl);
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; background: var(--surface);
+}
+.wr-check-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.wr-verdict { display: inline-flex; align-items: center; gap: 4px; font-weight: 650; font-size: 13.5px; }
+.v-consistent { border-left-color: var(--ok); } .v-consistent .wr-verdict { color: var(--ok); }
+.v-number_mismatch { border-left-color: var(--danger); } .v-number_mismatch .wr-verdict { color: var(--danger); }
+.v-condition_mismatch, .v-overclaim { border-left-color: var(--hl); }
+.v-condition_mismatch .wr-verdict, .v-overclaim .wr-verdict { color: var(--hl); }
+.v-no_support, .v-error { border-left-color: var(--line-strong); } .v-no_support .wr-verdict, .v-error .wr-verdict { color: var(--txt-2); }
+.sim-high { border-left-color: var(--danger); } .sim-high .wr-verdict { color: var(--danger); }
+.sim-medium { border-left-color: var(--hl); } .sim-medium .wr-verdict { color: var(--hl); }
+.sim-low { border-left-color: var(--ok); } .sim-low .wr-verdict { color: var(--ok); }
+.wr-sentence { margin: 0; padding: 6px 10px; background: var(--surface-2); border-radius: var(--r-tag); font-size: 13.5px; color: var(--txt); }
+.wr-evidence { font-size: 13.5px; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: var(--acc-soft); border-radius: var(--r-tag); }
+.wr-pdf { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; width: fit-content; }
+.wr-snippet { font-size: 12.5px; color: var(--txt-2); font-family: var(--mono); }
+.wr-suggest { font-size: 13.5px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wr-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.wr-paper { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; }
+.wr-para h3 { margin-top: 4px; }
+.wr-code { margin: 0; padding: 12px; max-height: 360px; overflow: auto; background: var(--surface-2); border-radius: var(--r-ctl); font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; }
+.wr-two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.wr-dl { margin: 0; display: grid; gap: 6px; }
+.wr-dl > div { display: grid; grid-template-columns: 90px 1fr; gap: 8px; font-size: 13.5px; }
+.wr-dl dt { color: var(--txt-2); font-weight: 600; }
+.wr-dl dd { margin: 0; }
+.wr-bullets { margin: 0; padding-left: 20px; line-height: 1.7; }
+.wr-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.wr-table th, .wr-table td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.wr-table th { color: var(--txt-2); font-weight: 600; }
+.wr-table .tag { margin-left: 6px; }
+@media (max-width: 720px) { .wr-row, .wr-two { grid-template-columns: 1fr; } }

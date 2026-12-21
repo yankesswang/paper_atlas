@@ -13,12 +13,16 @@ from urllib.request import Request, urlopen
 
 import numpy as np
 
+from pipelines import cloud_llm
+
 from . import config
 
 
 def _post(url: str, body: dict, timeout: int = 300, tries: int = 4, token: str = "",
           idempotency_key: str = "") -> dict:
     """5xx / 連線錯誤(LM Studio 載入模型、多程序同時打)時退避重試;4xx 直接拋出。"""
+    if url.endswith("/chat/completions") and cloud_llm.split(body.get("model")):
+        return cloud_llm.complete(body, timeout)
     data = json.dumps(body).encode()
     headers = {"Content-Type": "application/json"}
     if url.endswith("/chat/completions") and (source := os.environ.get("TAG_GCC_SOURCE")):
@@ -56,6 +60,13 @@ def gcc_chat(api: str, body: dict, token: str = "") -> str:
     cache = Path(cache_dir) / f"{gcc_note_cache_key(body)}.txt" if cache_dir else None
     if cache and cache.is_file():
         return cache.read_text(encoding="utf-8")
+    if cloud_llm.split(body.get("model")):
+        from pipelines.notes import note_progress
+
+        note_progress.checkpoint()
+        out = cloud_llm.text(body)
+        note_progress.checkpoint()
+        return out
     from uuid import uuid4
 
     from gpu_control_center_client import GCCClient, GCCUncertainError

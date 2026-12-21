@@ -15,6 +15,7 @@ import RepoFileViewer, { type FileTarget } from '../components/RepoFileViewer'
 import { Empty, ErrorState, PageHead, Spinner, TextSkeleton, errMsg, fmt } from '../components/ui'
 import './ReposPage.css'
 import { AutoCrumbs } from '../components/Crumbs'
+import RepoPapers from '../components/RepoPapers'
 
 /* Repo 解析：GitHub repo → DeepWiki 依原始碼回答固定題組（定位、架構圖、執行流程、關鍵檔案、設計取捨）。
    左欄輸入網址 / 已解析清單 / 既有 GitHub 筆記；右欄為解析結果，進行中每 3 秒輪詢。 */
@@ -337,6 +338,7 @@ function Detail({ repo }: { repo: string }) {
       {viewing && <RepoFileViewer repo={d.repo} target={viewing} onClose={() => setViewing(null)} />}
       <header className="repo-head">
         <h1><span className="repo-owner">{owner} /</span> {name}</h1>
+        <RepoPapers repo={d.repo} />
         {teaching ? (
           <>
             <MetaLine d={d} />

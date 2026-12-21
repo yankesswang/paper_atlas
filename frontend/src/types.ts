@@ -433,6 +433,18 @@ export interface FusionCandidate {
   excerpt: string
 }
 
+export interface FusionReadinessItem extends FusionCandidate {
+  ready: boolean
+  note_job: { id: string; status: JobStatus; error: string; cancel_requested?: boolean } | null
+}
+
+export interface FusionReadiness {
+  items: FusionReadinessItem[]
+  not_found: string[]
+  ready: number
+  missing: number
+}
+
 export interface FusionClaim {
   id: string
   source_id?: string
@@ -456,6 +468,8 @@ export interface FusionClaim {
   }
   verified: boolean
   concept_ids?: string[]
+  /** 已定位過的原文頁碼（/api/writing/locate-claims） */
+  pdf?: { page: number; url: string }
 }
 
 export interface MatrixDimension {

@@ -48,6 +48,7 @@ const NAV_TRAIL: [string, string, string][] = [
   ['/venues', '會議與統計', '會議管理'],
   ['/stats', '會議與統計', '統計全景'],
   ['/x-articles', '工作', 'X 長文工作台'],
+  ['/writing', '工作', '寫作助手'],
   ['/jobs', '工作', '進度中心'],
 ]
 
