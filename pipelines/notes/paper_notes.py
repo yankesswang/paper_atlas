@@ -28,7 +28,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 from pipelines import cloud_llm
-from pipelines.notes import note_progress
+from pipelines.notes import note_progress, official
 from pipelines.paths import CONFERENCE_NOTES as NOTES_ROOT
 from pipelines.paths import ROOT
 from tagging.terms import TERM_RULE  # noqa: E402  技術術語保留英文,見 tagging/terms.py
@@ -370,7 +370,9 @@ def fetch_figures(arxiv_id: str, max_figs: int = 8, *, fetch=None,
     figs = []
     failed = 0
     composite: list[dict] = []  # 由多張小圖拼成的圖(HTML 沒有整張圖)→ 稍後改用 PDF 截圖
-    for index, figure in enumerate(html_figures(h)[: max_figs * 3], 1):
+    parsed = html_figures(h)
+    official_urls = official.numbered(parsed, arxiv_id)
+    for index, figure in enumerate(parsed[: max_figs * 3], 1):
         if not figure["images"]:
             continue
         caption = figure["caption"]
@@ -414,7 +416,7 @@ def fetch_figures(arxiv_id: str, max_figs: int = 8, *, fetch=None,
             continue
         if len(data) < 3000:  # 裝飾性小圖略過
             continue
-        figs.append({"fname": fname, "caption": caption, "data": data})
+        figs.append({"fname": fname, "caption": caption, "data": data, "source_url": official_urls.get(figure_num) if number else None})
         if len(figs) >= max_figs:
             break
         time.sleep(0.3)
@@ -841,7 +843,7 @@ def make_note(row: dict, venue: str, api: str, model: str,
         used += extra
     body = fix_note_format(body, orig_title=title)
     # 自動產出「一圖看懂」科普總覽圖卡並嵌在最上方標題區下
-    if WITH_CARD:
+    if WITH_CARD and not any(f.get("source_url") for f in used):
         try:
             from pipelines.notes import paper_card
             base_id = (f"arxiv_{ax['arxiv_id'].split('v')[0].replace('.', '_')}"
@@ -908,6 +910,7 @@ def note_slug(title: str) -> str:
 
 def _write_note(row: dict, res, conf: str = "") -> str:
     folder, body, figs = res
+    body, figs = official.prepare(body, figs)
     slug = note_slug(row["title"]) or "paper"
     dest = NOTES_ROOT / folder / f"{slug}.md"
     paper = f"{conf}:{row['id']}"

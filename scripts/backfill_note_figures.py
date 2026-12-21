@@ -33,7 +33,7 @@ EMBED = re.compile(r"!\[\[([^\]]+)\]\]")
 
 def real_embeds(text: str) -> list[str]:
     """論文原圖嵌入(排除「一圖看懂」總覽圖卡)。"""
-    return [e for e in EMBED.findall(text) if "_overview." not in e]
+    return [e for e in EMBED.findall(text) if "_overview." not in e] + [m[2] for m in pn.official.REMOTE.finditer(text)]
 
 
 def load_records() -> tuple[dict[str, dict], dict[str, dict]]:
@@ -101,15 +101,16 @@ def process(md: Path, rec: dict | None, *, embed_n: int, dry: bool) -> dict:
         return {"note": str(md), "status": "no-figs", "source": src}
     chosen = pn.main_figs_first(figs)[:embed_n]
     if not dry:
-        figdir = md.parent / "figs"
-        figdir.mkdir(exist_ok=True)
-        for f in chosen:
-            (figdir / f["fname"]).write_bytes(f["data"])
         # 重讀一次再寫,縮小與其他程序同時改檔的時間窗
         cur = md.read_text(encoding="utf-8", errors="replace")
         if real_embeds(cur):
             return {"note": str(md), "status": "already-has-figs"}
-        md.write_text(pn.insert_figs(cur, chosen), encoding="utf-8")
+        body, local = pn.official.prepare(pn.insert_figs(cur, chosen), chosen)
+        for f in local:
+            figdir = md.parent / "figs"
+            figdir.mkdir(exist_ok=True)
+            (figdir / f["fname"]).write_bytes(f["data"])
+        md.write_text(body, encoding="utf-8")
     return {"note": str(md), "status": "added", "source": src, "n": len(chosen),
             "captioned": sum(1 for f in chosen if f.get("caption"))}
 

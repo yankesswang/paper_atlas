@@ -20,7 +20,7 @@ import { NotePanel, PaperLibraryActions, useLibraryItem } from '../components/li
    「一圖看懂」總覽圖卡補在第一個 ## 標題(TL;DR)底下;其餘圖補進「六、…圖表…」章節開頭,沒有這章就在文末新開一章。
    只改顯示,不動筆記檔。 */
 function withUnusedFigs(md: string, figs?: string[]): string {
-  if (!figs?.length) return md
+  if (!figs?.length || md.includes('<!-- official-figures -->')) return md
   const card = figs.filter((f) => f.includes('_overview'))
   const rest = figs.filter((f) => !f.includes('_overview'))
   let out = md

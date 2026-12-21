@@ -66,7 +66,7 @@ function mdWithMath(src: string, safe = false): string {
     const esc = tex.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     return `<span class="mx" data-d="${display ? 1 : 0}">${esc}</span>`
   })
-  return callouts(html)
+  return callouts(html).replace(/<img src="/g, '<img loading="lazy" decoding="async" src="')
 }
 
 // Obsidian callout:> [!warning] 標題 → <blockquote class="callout callout-warning">
@@ -134,7 +134,7 @@ function splitFigureCaption(caption: HTMLElement) {
 export default function MarkdownMath({ src, className, safe }: { src: string; className?: string; safe?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const [image, setImage] = useState<{ src: string; alt: string } | null>(null)
-  const html = useMemo(() => ({ __html: DOMPurify.sanitize(mdWithMath(src, safe), { USE_PROFILES: { html: true }, ADD_ATTR: ['target'] }) }), [src, safe])
+  const html = useMemo(() => ({ __html: DOMPurify.sanitize(mdWithMath(src, safe), { USE_PROFILES: { html: true }, ADD_ATTR: ['target', 'loading', 'decoding'] }) }), [src, safe])
   const { resolved: theme } = useTheme()
 
   useEffect(() => {
@@ -142,6 +142,19 @@ export default function MarkdownMath({ src, className, safe }: { src: string; cl
     ref.current.querySelectorAll<HTMLElement>('p > img + em').forEach(splitFigureCaption)
     renderMath(ref.current)
     ref.current.querySelectorAll<HTMLImageElement>('img[src]').forEach((img) => {
+      const paper = /^https:\/\/arxiv\.org\/html\/(\d{4}\.\d{4,5}(?:v\d+)?)\//.exec(img.src)?.[1]
+      if (paper) {
+        const original = () => {
+          const link = document.createElement('a')
+          link.href = 'https://arxiv.org/html/' + paper
+          link.textContent = img.alt + ' 載入失敗，查看 arXiv 原文'
+          link.target = '_blank'
+          link.rel = 'noopener noreferrer'
+          img.replaceWith(link)
+        }
+        img.onerror = original
+        if (img.complete && !img.naturalWidth) original()
+      }
       img.classList.add('md-image-zoom')
       img.tabIndex = 0
       img.setAttribute('role', 'button')

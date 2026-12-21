@@ -795,6 +795,7 @@ def make(pid: str, pool: Pool, vlm: tuple[str, str] | None, folder_override: str
         suffix = hashlib.sha256(pid.encode()).hexdigest()[:12]
         fname = f"{(fname or 'paper')[:48]}-{suffix}"
     note_progress.stage("save")
+    body, figs = pn.official.prepare(body, figs)
     dest = NOTE_ROOT / folder / f"{fname}.md"
     dest.parent.mkdir(parents=True, exist_ok=True)
     if figs:

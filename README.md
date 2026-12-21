@@ -317,3 +317,16 @@ python3 scripts/akbc/download_arxiv_pdfs.py # ③ arXiv PDF(其餘年份，標�
 此功能啟用後，問答自動修改與編輯器儲存會將成功寫入的紀錄保存在 `.backup/note-edits/<路徑雜湊>/<備份版本>.md.json`，記錄時間、來源、指令、原筆記、前後雜湊、diff 與對應 Markdown 備份。既有的純 Markdown 備份仍保留，但不會被虛構成具有修改指令的歷史。讀寫沿用原有本機／筆記編輯金鑰權限。
 
 API：`GET /api/settings/note-preferences`、`PUT /api/settings/note-preferences`、`GET /api/settings/note-preferences/changes`（offset/limit 分頁）、`GET /api/settings/note-preferences/changes/{id}`。前端讀取用對應的 POST read 路由，讓瀏覽器送出本機權限檢查需要的 Origin。
+
+### 論文圖表來源
+
+新筆記與補圖在完成視覺分析後，將可明確對應的單張圖寫成 arXiv 官方 Markdown 圖片網址。讀者需要連網。網站延遲載圖，失敗時提供原文入口。多面板、來源不明或 PDF 擷取圖保留本機嵌入。有官方圖的筆記不再自動補入舊的總覽卡。原圖檔不會刪除。
+
+在專案根目錄執行下列命令，先預覽再套用。僅處理具有版號且檔名符合該論文的引用，會略過隱藏目錄和已轉換的筆記。兩次使用同一狀態目錄可重用圖號對照表。加上 `--cached-only` 僅處理已有對照表的文章。
+
+```bash
+python3 -m scripts.migrate_official_figures --state .backup/official-figures notes
+python3 -m scripts.migrate_official_figures --state .backup/official-figures --apply notes
+```
+
+狀態目錄的 `progress.json` 記錄本次執行進度。`changes.jsonl` 每行依序記錄檔案路徑、修改前及修改後的 SHA-256。原文保存在 `originals/<修改前雜湊>`。還原前須確認目前內容符合修改後雜湊，避免覆蓋新編輯。只有實際寫入的筆記才會有轉換標記。重新執行會重試暫時性失敗，404 會快取空對照表。

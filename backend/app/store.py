@@ -146,6 +146,8 @@ def _unused_figs(note: Path, md: str, conf: str, pid: str) -> list[str]:
     """這篇論文抽出來、存在筆記旁 figs/ 裡,但筆記正文沒有 ![[…]] 引用的圖檔。
     v1 筆記常把「六、關鍵圖表解讀」寫成「Fig 1 → 2.1」索引行而沒真的嵌圖,圖檔都在卻看不到;
     前端會把這些圖補顯示在六、(總覽圖卡放 TL;DR 下)。檔名前綴:arXiv 圖 arxiv_<id>_*、PDF 抽圖 <conf>_<pid>_*。"""
+    if "<!-- official-figures -->" in md:
+        return []
     d = note.parent / "figs"
     if not d.is_dir():
         return []
@@ -745,14 +747,20 @@ class Store:
             if not note_file or not note_file.is_file():
                 continue
             figdir = note_file.parent / "figs"
-            if not figdir.is_dir():
-                continue
             try:
                 md = note_file.read_text(encoding="utf-8", errors="ignore")
             except OSError:
                 continue
             embedded = re.findall(r"!\[\[([^\]|]+)", md)
             cands: list[tuple[str, str]] = []  # (fname, caption)
+            remote = {}
+            for match in re.finditer(r"!\[原論文圖 (\d+)\]\((https://arxiv\.org/html/(\d{4}\.\d{4,5}(?:v\d+)?)/[^\s()]+)\)", md):
+                name = f"arxiv_{match[3]}_fig{int(match[1]):02d}"
+                if name in remote or name in seen_names:
+                    continue
+                remote[name] = match[2]
+                cap = re.match(r"\s*\*([^*\n]{4,120})\*", md[match.end():])
+                cands.append((name, cap[1] if cap else f"原論文圖 {match[1]}"))
             for raw_name in embedded:
                 fname = Path(raw_name.strip()).name
                 if not fname.lower().endswith(_FIG_EXT) or fname in seen_names:
@@ -783,7 +791,7 @@ class Store:
                 kind_lbl = "總覽圖卡" if "_overview" in fname.lower() else "關鍵圖表"
                 out.append({
                     "name": fname,
-                    "url": f"/figs/{quote(fname)}",
+                    "url": remote.get(fname) or f"/figs/{quote(fname)}",
                     "paper_index": idx + 1,
                     "paper_title": short_t,
                     "conf": h.get("conf", ""),
