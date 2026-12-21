@@ -9,6 +9,7 @@ import {
 import FusionBuilder from '../components/FusionBuilder'
 import { parseCompare, type ComparePreset } from '../compareLink'
 import TopicGraph from '../components/TopicGraph'
+import { AtlasLanesMindMap, AtlasRadialMindMap, type MindMapGroup } from '../components/AtlasMindMaps'
 import SynthesisView from '../components/SynthesisView'
 import TopicDigest, { Toc, topicMap } from '../components/TopicDigest'
 import { FindingBody, findingTitle } from '../components/TopicNoteInline'
@@ -482,9 +483,19 @@ function Landing() {
   const [showLint, setShowLint] = useState(false)
   const lintQ = useQuery({ queryKey: ['klint'], queryFn: getKnowledgeLint, enabled: showLint })
   const tById = useMemo(() => new Map((topics.data ?? []).map((t) => [t.id, t])), [topics.data])
+  const nav = useNavigate()
   const [sp, setSp] = useSearchParams()
-  const view = sp.get('view') === 'graph' ? 'graph' : 'map'
-  const setView = (v: 'map' | 'graph') => setSp(v === 'graph' ? { view: 'graph' } : {}, { replace: true })
+  const rawView = sp.get('view')
+  const view: 'radial' | 'lanes' | 'map' | 'graph' =
+    rawView === 'graph' || rawView === 'map' || rawView === 'lanes' || rawView === 'radial'
+      ? rawView
+      : 'radial'
+  const setView = (v: 'radial' | 'lanes' | 'map' | 'graph') => setSp((prev) => {
+    const n = new URLSearchParams(prev)
+    if (v === 'radial') n.delete('view')
+    else n.set('view', v)
+    return n
+  }, { replace: true })
   const [q, setQ] = useState('')
   const term = useDeferredValue(q.trim().toLowerCase())
   const hit = (s: string | undefined) => !term || (s ?? '').toLowerCase().includes(term)
@@ -527,10 +538,12 @@ function Landing() {
 
       <div className="tl-bar">
         <div className="seg" role="tablist" aria-label="檢視方式">
+          <button role="tab" aria-selected={view === 'radial'} className={view === 'radial' ? 'on' : ''} onClick={() => setView('radial')}>放射心智圖</button>
+          <button role="tab" aria-selected={view === 'lanes'} className={view === 'lanes' ? 'on' : ''} onClick={() => setView('lanes')}>架構泳道</button>
           <button role="tab" aria-selected={view === 'map'} className={view === 'map' ? 'on' : ''} onClick={() => setView('map')}>主題地圖</button>
           <button role="tab" aria-selected={view === 'graph'} className={view === 'graph' ? 'on' : ''} onClick={() => setView('graph')}>關係網</button>
         </div>
-        {view === 'map' && (
+        {view !== 'graph' && (
           <label className="tl-search input-icon">
             <MagnifyingGlass size={16} aria-hidden />
             <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)}
@@ -606,6 +619,52 @@ function Landing() {
         </section>
       )}
 
+
+      {(view === 'radial' || view === 'lanes') && areas.data && areas.data.length > 0 && (() => {
+        const activeRows = (term ? areaRows.filter((r) => r.show) : shownIn(scope))
+          .slice()
+          .sort((r1, r2) => r2.a.n_papers - r1.a.n_papers)
+        const groups: MindMapGroup[] = activeRows.map(({ a, ts }) => ({
+          id: a.id,
+          title: a.name,
+          countLabel: `${fmt(a.n_papers)} 篇`,
+          onClick: () => nav(topicHref(a.id)),
+          items: ts.map((t) => ({
+            id: t.id,
+            title: t.name,
+            countLabel: `${t.papers.length} 篇`,
+            onClick: () => nav(topicHref(t.id)),
+          })),
+        }))
+        const scopeTotal = activeRows.reduce((s, r) => s + r.a.n_papers, 0)
+        return (
+          <section className="tl-sec">
+            {!term && (
+              <div className="map-scopes" role="tablist" aria-label="會議">
+                {scopes.map(([x, n]) => (
+                  <button key={x} role="tab" aria-selected={x === scope} className={x === scope ? 'on' : ''} onClick={() => setScope(x)}>
+                    {SCOPE_LABEL[x] ?? x}<span className="num">{n}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {groups.length === 0 ? (
+              <Empty icon={<MagnifyingGlass size={22} />} title={`找不到「${q.trim()}」`}>換個關鍵字或切換會議。</Empty>
+            ) : view === 'radial' ? (
+              <AtlasRadialMindMap
+                key={scope + '|' + term}
+                kicker={term ? '搜尋結果' : (SCOPE_LABEL[scope] ?? scope)}
+                centerValue={fmt(scopeTotal)}
+                centerSub={`${groups.length} 大主題 · ${groups.reduce((s, g) => s + g.items.length, 0)} 子主題`}
+                groups={groups}
+                forceExpandAll={Boolean(term)}
+              />
+            ) : (
+              <AtlasLanesMindMap key={scope + '|' + term} groups={groups} />
+            )}
+          </section>
+        )
+      })()}
 
       {view === 'map' && areas.data && areas.data.length > 0 && (
         <section className="tl-sec">

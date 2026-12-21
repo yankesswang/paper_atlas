@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowRight, CaretRight, TreeStructure } from '@phosphor-icons/react'
 import { browse, getTree } from '../api/client'
+import { AtlasLanesMindMap, AtlasRadialMindMap, type MindMapGroup } from '../components/AtlasMindMaps'
 import PaperCard from '../components/PaperCard'
 import { CardSkeleton, Empty, ErrorState, PageHead, TextSkeleton, fmt } from '../components/ui'
 import type { Paper, TreeNode } from '../types'
@@ -27,6 +28,16 @@ export default function TreePage() {
   const [kw, setKw] = useState('')
   const [debouncedKw, setDebouncedKw] = useState('')
   const [open, setOpen] = useState<Set<string>>(() => new Set(selCat ? [selCat] : []))
+  const [overviewMode, setOverviewMode] = useState<'radial' | 'lanes' | 'cards'>(() => {
+    try {
+      const saved = localStorage.getItem('pa.treeOverview')
+      return saved === 'lanes' || saved === 'cards' ? saved : 'radial'
+    } catch { return 'radial' }
+  })
+  const switchOverview = (m: 'radial' | 'lanes' | 'cards') => {
+    setOverviewMode(m)
+    try { localStorage.setItem('pa.treeOverview', m) } catch { /* ignore */ }
+  }
   const [extra, setExtra] = useState<Paper[]>([])
   const [loadingMore, setLoadingMore] = useState(false)
 
@@ -125,6 +136,22 @@ export default function TreePage() {
   }
 
   const countOf = (n: TreeNode) => (noteOnly ? (n.note_count ?? 0) : n.count)
+  const mindMapGroups = useMemo<MindMapGroup[]>(() => (
+    tree.map((cat) => ({
+      id: cat.id,
+      title: cat.name,
+      countLabel: `${fmt(countOf(cat))} 篇`,
+      onClick: () => pick(cat.name),
+      items: (cat.children ?? []).map((sub) => ({
+        id: sub.id,
+        title: sub.name,
+        countLabel: `${fmt(countOf(sub))}`,
+        meta: sub.note_count ? `筆記 ${fmt(sub.note_count)}` : undefined,
+        onClick: () => pick(cat.name, sub.name),
+      })),
+    }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ), [tree, noteOnly])
   const knowledgeLink = selSub
     ? `/knowledge?category=${encodeURIComponent(selCat)}&subcategory=${encodeURIComponent(selSub)}`
     : `/knowledge?category=${encodeURIComponent(selCat)}`
@@ -197,14 +224,35 @@ export default function TreePage() {
       <div style={{ minWidth: 0, scrollMarginTop: 16 }} ref={resultsRef}>
         {!hasSel && (
           <>
-            <PageHead title="分類樹">
+            <PageHead
+              title="分類樹"
+              actions={
+                <div className="seg" role="tablist" aria-label="總覽檢視方式">
+                  <button role="tab" aria-selected={overviewMode === 'radial'} className={overviewMode === 'radial' ? 'on' : ''} onClick={() => switchOverview('radial')}>放射心智圖</button>
+                  <button role="tab" aria-selected={overviewMode === 'lanes'} className={overviewMode === 'lanes' ? 'on' : ''} onClick={() => switchOverview('lanes')}>架構泳道</button>
+                  <button role="tab" aria-selected={overviewMode === 'cards'} className={overviewMode === 'cards' ? 'on' : ''} onClick={() => switchOverview('cards')}>分類卡片</button>
+                </div>
+              }
+            >
               {treeQ.data && (
                 <><b>{fmt(treeQ.data.total)}</b> 篇論文 · <b>{fmt(treeQ.data.total_notes)}</b> 篇筆記（{pct(treeQ.data.total_notes, treeQ.data.total)}%）</>
               )}
             </PageHead>
             {treeQ.isLoading && <CardSkeleton count={6} />}
             {treeQ.error && <ErrorState error={treeQ.error} onRetry={() => treeQ.refetch()} />}
-            {tree.length > 0 && (
+            {tree.length > 0 && overviewMode === 'radial' && (
+              <AtlasRadialMindMap
+                kicker="PAPER ATLAS"
+                centerValue={fmt(treeQ.data?.total ?? 0)}
+                centerSub={`${tree.length} 領域 · ${tree.reduce((s, c) => s + (c.children?.length ?? 0), 0)} 子題`}
+                groups={mindMapGroups}
+                forceExpandAll={Boolean(treeFilter.trim())}
+              />
+            )}
+            {tree.length > 0 && overviewMode === 'lanes' && (
+              <AtlasLanesMindMap groups={mindMapGroups} />
+            )}
+            {tree.length > 0 && overviewMode === 'cards' && (
               <div className="tgrid">
                 {tree.map((cat) => {
                   const notes = cat.note_count ?? 0
