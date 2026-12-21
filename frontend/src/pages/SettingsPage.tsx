@@ -4,6 +4,7 @@ import { ArrowsClockwise, CheckCircle, Play } from '@phosphor-icons/react'
 import { getEmbeddingSettings, startEmbeddingReindex, switchEmbedding } from '../api/client'
 import { ErrorState, PageHead, Spinner, fmt } from '../components/ui'
 import './SettingsPage.css'
+import NotePreferences from '../components/NotePreferences'
 
 export default function SettingsPage() {
   const qc = useQueryClient()
@@ -43,9 +44,9 @@ export default function SettingsPage() {
 
   return (
     <div className="page">
-      <PageHead title="系統設定">
-        管理全庫論文使用的 Embedding 向量模型。每個模型的索引獨立儲存，切換後會立即套用到「搜尋問答」與「研究地圖」，舊索引不會被刪除、可隨時切回。
-      </PageHead>
+      <PageHead title="系統設定">管理筆記偏好、改動紀錄與向量模型</PageHead>
+
+      <NotePreferences />
 
       <h2 className="section-title" style={{ marginBottom: 12 }}>Embedding 向量模型</h2>
 

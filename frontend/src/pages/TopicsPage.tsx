@@ -13,9 +13,9 @@ import TopicDigest, { Toc, topicMap } from '../components/TopicDigest'
 import { FindingBody, findingTitle } from '../components/TopicNoteInline'
 import { RoutePaperRow, headline } from '../components/PaperDigest'
 import ObsidianNote from '../components/ObsidianNote'
-import Crumbs, { AutoCrumbs, SCOPE_LABEL } from '../components/Crumbs'
+import Crumbs, { SCOPE_LABEL } from '../components/Crumbs'
 import { paperHref } from '../components/PaperCard'
-import { Empty, ErrorState, TextSkeleton, fmt } from '../components/ui'
+import { Empty, ErrorState, PageHead, TextSkeleton, fmt } from '../components/ui'
 
 /* 主題整合:三層 —— 大主題(area)→ 子主題(topic)→ 個別論文筆記。
    左欄是可收合的樹;右欄依選取顯示:
@@ -520,19 +520,9 @@ function Landing() {
 
   return (
     <div className="tl">
-      <AutoCrumbs />
-      <header className="tl-head">
-        <div className="tl-title">
-          <h1>主題整合</h1>
-          <p>每場會議的論文自動分群成大主題與子主題，看一個領域在做什麼、怎麼分。</p>
-          {areas.data && <div className="tl-stats">{areas.data.length} 個大主題 · {fmt(nTopics)} 個子主題</div>}
-        </div>
-        <div className="tl-actions">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setShowLint(true); lintQ.refetch() }} title="檢查 wikilink、別名、來源依據與數字">
+      <PageHead title="主題整合" actions={<button type="button" className="btn btn-ghost btn-sm" onClick={() => { setShowLint(true); lintQ.refetch() }} title="檢查 wikilink、別名、來源依據與數字">
             <ShieldCheck size={16} />稽核
-          </button>
-        </div>
-      </header>
+          </button>}>{areas.data && <>{areas.data.length} 個大主題 · {fmt(nTopics)} 個子主題</>}</PageHead>
 
       <div className="tl-bar">
         <div className="seg" role="tablist" aria-label="檢視方式">
@@ -620,7 +610,6 @@ function Landing() {
         <section className="tl-sec">
           <div className="tl-sec-head">
             <h2 className="tl-sec-title">會議主題地圖</h2>
-            <span className="tl-sec-hint">每場會議的論文自動分群成大主題</span>
           </div>
           {!term && (
             <div className="map-scopes" role="tablist" aria-label="會議">

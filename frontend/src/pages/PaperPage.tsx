@@ -3,10 +3,11 @@ import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom'
 import Crumbs, { SCOPE_LABEL } from '../components/Crumbs'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import ComparePane, { type CompareItem } from '../components/ComparePane'
-import { ArrowLeft, ArrowUpRight, CaretDown, DotsThree, FilePdf, GithubLogo, Graph, Lightbulb, NotePencil, TextAlignLeft } from '@phosphor-icons/react'
+import { ArrowLeft, CaretDown, DotsThree, FilePdf, Graph, Lightbulb, NotePencil, TextAlignLeft } from '@phosphor-icons/react'
 import { getAreas, getPaper, getPaperLinks, getTopics, topicHref } from '../api/client'
 import { relLabel, REL_COLOR_IDX, shortTitle } from '../components/knowledge'
 import { useChartTokens } from '../theme'
+import NoteEditor from '../components/NoteEditor'
 import NoteChat from '../components/NoteChat'
 import MarkdownMath from '../components/MarkdownMath'
 import ObsidianNote, { splitFrontmatter } from '../components/ObsidianNote'
@@ -71,6 +72,8 @@ export default function PaperPage() {
   const allTopics = useQuery({ queryKey: ['ktopics'], queryFn: getTopics, staleTime: 60_000 })
   const allAreas = useQuery({ queryKey: ['kareas'], queryFn: getAreas, staleTime: 60_000 })
   const cat = useChartTokens().cat
+  const [edit, setEdit] = useState<{ paper: string; append: string; instruction?: string; model?: string } | null>(null)
+  const [myNotePaper, setMyNotePaper] = useState<string | null>(null)
   const [showPdf, setShowPdf] = useState(true)
   const actions = useRef<HTMLDetailsElement>(null)
   const qc = useQueryClient()
@@ -205,62 +208,59 @@ export default function PaperPage() {
         <div className="paper-toolbar">
           {back}
           <div className="paper-actions">
-            {pdfHref ? (
+            {pdfHref && (
               <a className="btn btn-primary btn-sm" href={pdfHref} target="_blank" rel="noreferrer">
                 <FilePdf size={14} />開啟 PDF
               </a>
-            ) : data.url && (
-              <a className="btn btn-primary btn-sm" href={data.url} target="_blank" rel="noreferrer">
-                會議頁面<ArrowUpRight size={15} />
-              </a>
             )}
-            <PaperLibraryActions key={meKey} paper={{ ...data, conf, id }} variant="btn" />
-            {data.code_url && (() => {
-              const m = data.code_url.match(/github\.com\/([^/]+\/[^/?#]+)/i)
-              const slug = m ? m[1] : data.code_url
-              return (
-                <>
-                  <a className="btn btn-sm" href={data.code_url} target="_blank" rel="noreferrer" title={data.code_url}>
-                    <GithubLogo size={14} />GitHub
-                  </a>
-                  <Link className="btn btn-sm" to={`/repos?repo=${encodeURIComponent(slug)}`} title={`用 Repo 解析拆解 ${slug}`}>
+            <PaperLibraryActions key={meKey} paper={{ ...data, conf, id }} variant="btn" action="save" />
+            {mine && (
+              <button
+                type="button"
+                className={`btn btn-sm btn-ghost mynote-trigger${myNotePaper === meKey ? ' active' : ''}`}
+                onClick={() => setMyNotePaper(myNotePaper === meKey ? null : meKey)}
+                aria-expanded={myNotePaper === meKey}
+                title="閱讀狀態、分類、標籤與個人筆記"
+              >
+                <NotePencil size={15} />我的筆記
+                {mine.note.trim() && <span className="mynote-dot" aria-label="已有筆記" />}
+              </button>
+            )}
+            <details className="paper-more" key={`more:${meKey}`} ref={actions}
+              onBlur={(event) => {
+                if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape' || !event.currentTarget.open) return
+                event.stopPropagation()
+                event.currentTarget.open = false
+                event.currentTarget.querySelector('summary')?.focus()
+              }}>
+              <summary className="btn btn-quiet" aria-label="更多操作" title="更多操作">
+                <DotsThree size={22} weight="bold" aria-hidden="true" />
+              </summary>
+              <div className="paper-more-panel" onClick={(event) => {
+                if (!(event.target instanceof Element) || !event.target.closest('a, button') || !actions.current) return
+                actions.current.open = false
+                actions.current.querySelector('summary')?.focus()
+              }}>
+                <PaperLibraryActions paper={{ ...data, conf, id }} variant="btn" action="read" />
+                {data.note_md && <button className="btn btn-quiet" onClick={() => setEdit({ paper: meKey, append: '' })}>
+                  編輯筆記
+                </button>}
+                {data.code_url && <>
+                  <a className="btn btn-quiet" href={data.code_url} target="_blank" rel="noreferrer">GitHub</a>
+                  <Link className="btn btn-quiet" to={`/repos?repo=${encodeURIComponent(data.code_url.match(/github\.com\/([^/]+\/[^/?#]+)/i)?.[1] || data.code_url)}`}>
                     解析 Repo
                   </Link>
-                </>
-              )
-            })()}
-            {/* 一顆「寫文章」:到寫作頁再選短文 / 長文 */}
-            <Link
-              className="btn btn-sm"
-              to={`/x-articles?conf=${encodeURIComponent(conf)}&id=${encodeURIComponent(id)}&title=${encodeURIComponent(data.title_zh || data.title)}`}
-            >
-              <NotePencil size={14} />寫文章
-            </Link>
-            {pdfHref && data.url && (
-              <details className="paper-more" key={meKey} ref={actions}
-                onBlur={(event) => {
-                  if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
-                }}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Escape' || !event.currentTarget.open) return
-                  event.stopPropagation()
-                  event.currentTarget.open = false
-                  event.currentTarget.querySelector('summary')?.focus()
-                }}>
-                <summary className="btn btn-quiet" aria-label="更多操作" title="更多操作">
-                  <DotsThree size={22} weight="bold" aria-hidden="true" />
-                </summary>
-                <div className="paper-more-panel">
-                  <a className="btn btn-quiet" href={data.url} target="_blank" rel="noreferrer" onClick={() => {
-                    if (!actions.current) return
-                    actions.current.open = false
-                    actions.current.querySelector('summary')?.focus()
-                  }}>
-                    <ArrowUpRight size={16} />會議頁面
-                  </a>
-                </div>
-              </details>
-            )}
+                </>}
+                <Link className="btn btn-quiet"
+                  to={`/x-articles?conf=${encodeURIComponent(conf)}&id=${encodeURIComponent(id)}&title=${encodeURIComponent(data.title_zh || data.title)}`}>
+                  寫文章
+                </Link>
+                {data.url && <a className="btn btn-quiet" href={data.url} target="_blank" rel="noreferrer">會議頁面</a>}
+              </div>
+            </details>
           </div>
         </div>
         <header className="paper-head">
@@ -297,7 +297,9 @@ export default function PaperPage() {
             <p className="abstract">{data.abstract}</p>
           </details>
         )}
-        {mine && <NotePanel key={mine.key} paper={{ ...data, conf, id }} item={mine} />}
+        {mine && myNotePaper === meKey && (
+          <NotePanel key={mine.key} paper={{ ...data, conf, id }} item={mine} onClose={() => setMyNotePaper(null)} />
+        )}
 
         {data.insight && (
           <section>
@@ -307,7 +309,11 @@ export default function PaperPage() {
         )}
         {data.note_md ? (
           <section className="paper-note-content">
-            <NoteChat key={meKey} conf={conf} id={id} title={data.title} />
+            {edit?.paper === meKey && <NoteEditor conf={conf} id={id} title={data.title}
+              append={edit.append} initialInstruction={edit.instruction} initialModel={edit.model} close={() => setEdit(null)} />}
+            <NoteChat key={meKey} conf={conf} id={id} title={data.title}
+              onEdit={append => setEdit({ paper: meKey, append })}
+              onRevise={(instruction, model) => setEdit({ paper: meKey, append: '', instruction, model })} />
             <ObsidianNote src={withUnusedFigs(freshFusion(data.note_md, kEdges.length), data.note_figs)} meta={false} papers={notePapers} />
           </section>
         ) : <PaperNoteGenerator key={meKey} conf={conf} id={id} />}
@@ -333,7 +339,6 @@ export default function PaperPage() {
 
       {!current && (related.length > 0 || kEdges.length > 0 || kTopics.length > 0) && (
         <aside className="related" aria-label="相關論文">
-          {items.length > 0 && <p className="related-hint">點一條關聯 → 右側雙欄對照，不離開本篇</p>}
           {(kEdges.length > 0 || kTopics.length > 0) && (
             <div className="klinks">
               <div className="section-title"><Graph size={15} />知識網關聯 <span className="num">{kEdges.length}</span></div>

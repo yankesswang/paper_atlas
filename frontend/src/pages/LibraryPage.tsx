@@ -7,10 +7,9 @@ import {
 import { createCollection, deleteCollection, deleteTag, renameCollection, renameTag } from '../api/client'
 import { paperHref } from '../components/PaperCard'
 import PaperUrlImport from '../components/PaperUrlImport'
-import { Empty, ErrorState, TextSkeleton } from '../components/ui'
+import { Empty, ErrorState, PageHead, TextSkeleton } from '../components/ui'
 import { PaperLibraryActions, STATUS_CLS, STATUS_TEXT, useLibrary } from '../components/library'
 import type { LibraryItem, ReadStatus } from '../types'
-import { AutoCrumbs } from '../components/Crumbs'
 
 const SORTS = { updated: '最近更新', created: '收藏時間', title: '標題' } as const
 type SortKey = keyof typeof SORTS
@@ -78,11 +77,11 @@ export default function LibraryPage() {
       (!col || i.collections.includes(col)) &&
       (!tag || i.tags.includes(tag)) &&
       (!status || i.status === status) &&
-      (!k || [i.title, i.venue, i.note, ...i.tags].some((s) => s.toLowerCase().includes(k))))
+      (!k || [i.title, i.title_zh ?? '', i.venue, i.category ?? '', i.note, ...i.tags].some((s) => s.toLowerCase().includes(k))))
     const by: Record<SortKey, (a: LibraryItem, b: LibraryItem) => number> = {
       updated: (a, b) => b.updated.localeCompare(a.updated),
       created: (a, b) => b.created.localeCompare(a.created),
-      title: (a, b) => a.title.localeCompare(b.title),
+      title: (a, b) => (a.title_zh || a.title).localeCompare(b.title_zh || b.title),
     }
     return list.sort(by[sort] ?? by.updated)
   }, [data, col, tag, status, kw, sort])
@@ -180,11 +179,7 @@ export default function LibraryPage() {
 
   return (
     <div className="page">
-      <AutoCrumbs />
-      <header className="page-head">
-        <h1>共享收藏</h1>
-        <p>這裡的收藏、閱讀進度與筆記由使用者共用。在任何論文卡片或論文頁按書籤圖示即可收藏。</p>
-      </header>
+      <PageHead title="共享收藏">共同整理收藏與筆記</PageHead>
 
       <PaperUrlImport />
 
@@ -235,10 +230,12 @@ export default function LibraryPage() {
                   const ex = excerpt(i.note)
                   return (
                     <li key={i.key} className="pcard lib-item">
-                      <Link to={paperHref(i.conf, i.id)} className="pcard-title pcard-link">{i.title}</Link>
+                      <Link to={paperHref(i.conf, i.id)} className="pcard-title pcard-link">{i.title_zh || i.title}</Link>
+                      {i.title_zh && <div className="pcard-en">{i.title}</div>}
                       <PaperLibraryActions paper={i} />
                       <div className="meta">
                         <span className="tag tag-venue">{i.venue}</span>
+                        {i.category && <span className="tag tag-plain">{i.subcategory ? `${i.category} · ${i.subcategory}` : i.category}</span>}
                         <span className={`tag ${STATUS_CLS[i.status]}`}>{STATUS_TEXT[i.status]}</span>
                         {i.collections.map((c) => colName.has(c) && (
                           <span key={c} className="tag tag-plain"><Folder size={13} />{colName.get(c)}</span>

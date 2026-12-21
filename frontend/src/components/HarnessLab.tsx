@@ -123,7 +123,7 @@ export default function HarnessLab({ onOpen }: { onOpen: (target: FileTarget) =>
       {readings.map(([path, line, lineEnd, name, explanation]) =>
         <div className="hs-reading" key={line}>
           <b>{name}</b>
-          <button onClick={() => onOpen({ matches: [path], line, lineEnd, comments })}>讀註解 · {path.split('/').pop()} L{line}–{lineEnd} ↗</button>
+          <button onClick={() => onOpen({ matches: [path], line, lineEnd, comments })}>讀註解 · {path.split('/').pop()} L{line}–{lineEnd}</button>
           <p>{explanation}</p>
         </div>)}
     </section>

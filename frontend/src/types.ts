@@ -375,9 +375,12 @@ export interface LibraryItem {
   conf: string
   id: string
   title: string
+  title_zh?: string
   venue: string
   type: string
   topic: string
+  category?: string
+  subcategory?: string
   insight: string
   llm_related: string
   has_note: boolean

@@ -101,7 +101,7 @@ export default function RepoLesson({lesson,repo,onOpen}:{
           <h3>{mod?.role ?? current.key}</h3>
           <p>{mod?.detail ?? '這是你在 Python 範例裡新增的步驟。'}</p>
           {hit?.kind === 'file' && <button className="hm-source" onClick={()=>{stop();onOpen({matches:hit.matches,line:null,lineEnd:null})}}>
-            {hit.matches[0]} ↗
+            {hit.matches[0]}
           </button>}
           <div className="rl-data" key={index}>
             <strong>傳入</strong>

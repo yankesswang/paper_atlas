@@ -8,8 +8,9 @@ from __future__ import annotations
 import json
 import re
 from typing import Iterator
+from anyio import from_thread
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from ..config import settings
@@ -20,6 +21,7 @@ from ..llm import find_claude_binary, stream_answer
 from ..models import AskReq, AskResp, SearchReq, SearchResp
 from ..store import Store
 from .conversations import owner, save_turn
+from . import note_edit
 
 router = APIRouter(prefix="/api", tags=["search"])
 
@@ -131,7 +133,7 @@ def prepare_note(req: AskReq, store: Store, history: list[dict]) -> dict:
 
 
 @router.post("/ask/stream")
-def ask_stream(req: AskReq, store: Store = Depends(get_store),
+def ask_stream(req: AskReq, request: Request, store: Store = Depends(get_store),
                x_chat_key: str | None = Header(None, pattern=r"^[0-9a-f]{64}$")) -> StreamingResponse:
     """SSE 串流問答：先回傳狀態與來源論文，再逐字串流回答。"""
     hist = [h.model_dump() for h in (req.history or [])]
@@ -145,6 +147,14 @@ def ask_stream(req: AskReq, store: Store = Depends(get_store),
 
     def _gen() -> Iterator[str]:
         try:
+            editing = False
+            path = None
+            if req.note and req.allow_note_edit:
+                yield _sse({"type": "status", "text": "正在辨識提問或筆記修改指令…"})
+                editing = note_edit.chat_edit_requested(req.query, hist, store.llm, req.model)
+                if editing:
+                    note_edit.authorize(request)
+                    path = note_edit.note_file(req.note.conf, req.note.id, store)
             if req.note:
                 yield _sse({"type": "status", "text": "正在檢索筆記與 PDF 原文，首次使用會建立索引…"})
                 prep = prepare_note(req, store, hist)
@@ -162,6 +172,8 @@ def ask_stream(req: AskReq, store: Store = Depends(get_store),
                     history=hist,
                 )
             meta = prep["meta"]
+            if editing:
+                meta["route"] = "筆記修改"
             yield _sse({"type": "meta", **meta})
             n_src = len(meta.get("sources") or [])
             n_edge = meta.get("edges_used") or 0
@@ -169,9 +181,21 @@ def ask_stream(req: AskReq, store: Store = Depends(get_store),
             scope = f"已檢索 {n_src} 篇論文{extra}"
             if req.note:
                 scope = "已檢索筆記與 PDF 原文" if meta.get("pdf") else "無法取得原文，僅使用筆記"
-            yield _sse({"type": "status", "text": f"{scope}，正在以 {prep['model']} 生成回答…"})
+            yield _sse({"type": "status", "text": ("正在定位修改段落，完成後自動備份並儲存…" if editing
+                                                     else f"{scope}，正在以 {prep['model']} 生成回答…")})
             chunks = []
-            for chunk in stream_answer(store.llm, prep):
+            if editing:
+                def before_save():
+                    if from_thread.run(request.is_disconnected):
+                        raise HTTPException(409, "要求已中止，未寫入筆記。")
+                result = note_edit.execute_chat_edit(req.query, hist, prep, path, store, before_save)
+                if result.get("saved"):
+                    meta["note_edit"] = result["saved"]
+                    yield _sse({"type": "note_saved", **req.note.model_dump(), **result["saved"]})
+                response = [result["answer"]]
+            else:
+                response = stream_answer(store.llm, prep)
+            for chunk in response:
                 chunks.append(chunk)
                 yield _sse({"type": "delta", "text": chunk})
             if target and x_chat_key:
@@ -181,11 +205,13 @@ def ask_stream(req: AskReq, store: Store = Depends(get_store),
                     save_turn(owner(x_chat_key), target.chat, target.position, turn, target.replace)
                 except Exception as exc:
                     detail = exc.detail if isinstance(exc, HTTPException) else "請檢查資料庫連線"
-                    yield _sse({"type": "error", "text": f"回答未儲存。{detail}"})
+                    prefix = "筆記已修改並備份，但對話紀錄未儲存。" if meta.get("note_edit") else "回答未儲存。"
+                    yield _sse({"type": "error", "text": f"{prefix}{detail}"})
                     return
             yield _sse({"type": "done"})
         except Exception as exc:  # noqa: BLE001
-            yield _sse({"type": "error", "text": f"生成失敗：{str(exc)[:300]}"})
+            detail = exc.detail if isinstance(exc, HTTPException) else str(exc)[:300]
+            yield _sse({"type": "error", "text": f"執行失敗：{detail}"})
 
     return StreamingResponse(
         _gen(),

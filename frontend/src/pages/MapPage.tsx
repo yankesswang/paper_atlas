@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import ReactECharts from 'echarts-for-react'
-import { ArrowsCounterClockwise, ArrowSquareOut, Graph, X } from '@phosphor-icons/react'
+import { ArrowsCounterClockwise, Graph, X } from '@phosphor-icons/react'
 import { getMap } from '../api/client'
 import { openInNewTab } from '../components/newTabLinks'
 import { paperHref } from '../components/PaperCard'
@@ -258,9 +258,7 @@ export default function MapPage() {
 
   return (
     <div className="page" style={{ maxWidth: 1480 }}>
-      <PageHead title="研究地圖">
-        全庫論文依語意投影到 2D 平面，距離越近主題越相近。滾輪縮放、拖曳平移，點任一點在右側預覽並查看最接近的論文。
-      </PageHead>
+      <PageHead title="研究地圖">探索論文的語意分布</PageHead>
 
       <div className="toolbar">
         <div className="seg" role="group" aria-label="上色方式">
@@ -353,8 +351,7 @@ export default function MapPage() {
                   {sel[4] || '其他'}{sel[9] && sel[9] !== '其他 / 綜合' ? ` · ${sel[9]}` : ''}
                 </p>
                 <div className="mside-actions">
-                  <button type="button" className="btn btn-primary btn-sm" onClick={() => openInNewTab(paperHref(sel[2], sel[6]))} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    <ArrowSquareOut size={13} /> {sel[7] === 1 ? '打開筆記' : '打開論文頁'}
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => openInNewTab(paperHref(sel[2], sel[6]))} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}> {sel[7] === 1 ? '打開筆記' : '打開論文頁'}
                   </button>
                   <button type="button" className="btn btn-sm" onClick={() => nav(`/knowledge?tab=focus&focus=${encodeURIComponent(`${sel[2]}:${sel[6]}`)}`)} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                     <Graph size={13} /> 看知識網脈絡

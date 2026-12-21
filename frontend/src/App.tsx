@@ -23,6 +23,7 @@ const DigestPage = lazy(() => import('./pages/DigestPage'))
 const JobsPage = lazy(() => import('./pages/JobsPage'))
 const XArticlesPage = lazy(() => import('./pages/XArticlesPage'))
 const ReposPage = lazy(() => import('./pages/ReposPage'))
+const NewsPage = lazy(() => import('./pages/NewsPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 
 const lazyEl = (el: JSX.Element) => (
@@ -54,6 +55,8 @@ export default function App() {
         <Route path="venues" element={lazyEl(<VenuesPage />)} />
         <Route path="venues/new" element={lazyEl(<VenueNewPage />)} />
         <Route path="digest" element={lazyEl(<DigestPage />)} />
+        <Route path="news" element={lazyEl(<NewsPage />)} />
+        <Route path="news/:id" element={lazyEl(<NewsPage />)} />
         <Route path="repos" element={lazyEl(<ReposPage />)} />
         <Route path="repos/:owner/:name" element={lazyEl(<ReposPage />)} />
         <Route path="jobs" element={lazyEl(<JobsPage />)} />

@@ -63,10 +63,7 @@ export default function RecommendPage() {
 
   return (
     <div className="page">
-      <PageHead title="興趣推薦">
-        依你 vault 裡的手寫筆記推估興趣：65% 看論文與筆記的向量相似度，35% 看論文 tag 與你的興趣 tag 相似度。
-        {data && <> 目前顯示 {venueName} 共 {fmt(data.items.length)} 篇，依興趣排序。</>}
-      </PageHead>
+      <PageHead title="興趣推薦">依筆記探索論文</PageHead>
       <div className="toolbar">
         <select className="input" value={conf} aria-label="會議"
           onChange={(e) => { setConf(e.target.value); setFolder(''); setCat(''); setLimit(STEP) }}>

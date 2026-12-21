@@ -1,6 +1,7 @@
 """收錄單篇公開論文，並將筆記依主題歸檔。"""
 from __future__ import annotations
 
+import json
 import logging
 import re
 import subprocess
@@ -9,7 +10,7 @@ from hashlib import sha256
 from html.parser import HTMLParser
 from urllib.error import URLError
 from urllib.parse import parse_qs, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 import numpy as np
 
@@ -155,6 +156,70 @@ def has_deep_note(record: dict) -> bool:
     return path is not None and path.is_file()
 
 
+def _embed_for_profile(profile: dict, title: str, abstract: str) -> np.ndarray:
+    """依指定 embedding profile 計算單篇文件的 L2-normalized float32 向量。"""
+    payload: dict = {"model": profile["model"]}
+    if profile.get("send_task"):
+        payload["input"] = [(abstract or title)[:1800]]
+        payload["task"] = "document"
+        payload["titles"] = [title[:400]]
+    else:
+        payload["input"] = [f"{title}\n{abstract}"[:1800]]
+    req = Request(
+        f"{profile['api'].rstrip('/')}/embeddings",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+    with urlopen(req, timeout=60) as resp:
+        res = json.load(resp)
+    vector = np.asarray(res["data"][0]["embedding"], dtype=np.float32)
+    if vector.ndim != 1 or vector.size < 2 or not np.isfinite(vector).all():
+        raise ValueError("embedding 向量格式無效")
+    expected_dim = profile.get("dim")
+    if expected_dim and vector.size != expected_dim:
+        raise ValueError(f"向量維度 {vector.size} 與 {profile['id']} ({expected_dim}) 不符")
+    return vector / max(float(np.linalg.norm(vector)), 1e-9)
+
+
+def _compute_extra_embeddings(key: str, title: str, abstract: str) -> list[dict]:
+    """為已建有 paper_embeddings 索引的非 nomic profile 計算單篇文件向量。"""
+    from .routers.settings import embedding_profiles
+
+    database = db.get_db()
+    col = database.paper_embeddings
+    active_id = (db.load_blob("embedding_settings") or {}).get("active_id")
+    docs: list[dict] = []
+    for prof in embedding_profiles():
+        pid = prof["id"]
+        if pid == "nomic-v1.5":
+            continue
+        if col.find_one({"profile": pid}, {"_id": 1}) is None:
+            continue
+        doc_id = f"{pid}:{key}"
+        if col.find_one({"_id": doc_id}, {"_id": 1}) is not None:
+            continue
+        try:
+            vec = _embed_for_profile(prof, title, abstract)
+        except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+            logger.exception("Paper import: embedding failed for profile %s", pid)
+            if pid == active_id:
+                raise ValueError(f"目前啟用的向量模型（{prof['label']}）暫時無法使用，請稍後重試。") from exc
+            continue
+        docs.append({
+            "_id": doc_id, "profile": pid, "model": prof["model"],
+            "paper_id": key, "vec": db.emb_to_bin(vec),
+        })
+    return docs
+
+
+def _upsert_extra_embeddings(docs: list[dict]) -> None:
+    if not docs:
+        return
+    col = db.get_db().paper_embeddings
+    for doc in docs:
+        col.replace_one({"_id": doc["_id"]}, doc, upsert=True)
+
+
 def register_paper(source: Source, store, emit, checkpoint) -> dict:
     """先以唯一論文識別碼建索引，再由共用的 v2 流程生成筆記。"""
     papers = db.get_db().papers
@@ -200,15 +265,22 @@ def register_paper(source: Source, store, emit, checkpoint) -> dict:
             return same
     checkpoint()
     emit("建立論文搜尋向量…")
+    from .routers.settings import profile_by_id
+
+    embed_text = metadata["abstract"] or " ".join(raw.split())[:2500]
+    nomic_prof = profile_by_id("nomic-v1.5")
     try:
-        embed_text = metadata["abstract"] or " ".join(raw.split())[:2500]
-        vector = store.llm.embed(f"{metadata['title']}\n{embed_text}")
+        if nomic_prof:
+            vector = _embed_for_profile(nomic_prof, metadata["title"], embed_text)
+        else:
+            vector = store.llm.embed(f"{metadata['title']}\n{embed_text}")
     except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
         logger.exception("Paper import: embedding request failed")
         raise ValueError("搜尋索引的向量模型暫時無法使用，請稍後重試。") from exc
     if (vector.ndim != 1 or vector.size < 2 or not np.isfinite(vector).all()
-            or (store.meta and vector.size != store.emb.shape[1])):
+            or (nomic_prof is None and store.meta and vector.size != store.emb.shape[1])):
         raise ValueError("論文向量格式與目前索引不符，請確認使用同一個 embedding 模型。")
+    extra_docs = _compute_extra_embeddings(key, metadata["title"], embed_text)
     checkpoint()
     last = papers.find_one({}, {"seq": 1}, sort=[("seq", -1)])
     record = {
@@ -220,4 +292,5 @@ def register_paper(source: Source, store, emit, checkpoint) -> dict:
         "seq": last["seq"] + 1 if last else 0,
     }
     papers.update_one({"_id": key}, {"$setOnInsert": {**record, "emb": db.emb_to_bin(vector)}}, upsert=True)
+    _upsert_extra_embeddings(extra_docs)
     return record

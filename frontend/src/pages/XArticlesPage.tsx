@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import {
-  Article, ArrowSquareOut, CaretDown, CheckCircle, Copy, Eye, FloppyDisk, FolderOpen, Lightning, LinkSimple,
+  Article, CaretDown, CheckCircle, Copy, Eye, FloppyDisk, FolderOpen, Lightning, LinkSimple,
   LinkedinLogo, Newspaper, NotePencil, PaperPlaneTilt, PencilSimple, Sparkle, WarningCircle, ArrowClockwise,
 } from '@phosphor-icons/react'
 import MarkdownMath from '../components/MarkdownMath'
@@ -811,8 +811,7 @@ export default function XArticlesPage() {
                       </div>
                       <strong>{hasNote ? noteTitle || sourceFile.split('/').pop() : topic || webSource}</strong>
                       {noteLink && (
-                        <a href={noteLink} target="_blank" rel="noopener noreferrer">
-                          <ArrowSquareOut size={17} />{webSource ? '開啟原文' : '用 Obsidian 開啟'}
+                        <a href={noteLink} target="_blank" rel="noopener noreferrer"> {webSource ? '開啟原文' : '用 Obsidian 開啟'}
                         </a>
                       )}
                     </div>

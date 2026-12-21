@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowSquareOut, CalendarBlank, CalendarX, CaretLeft, CaretRight, MapPin } from '@phosphor-icons/react'
+import { CalendarBlank, CalendarX, CaretLeft, CaretRight, MapPin } from '@phosphor-icons/react'
 import { getCalendar } from '../api/client'
-import { Empty, ErrorState, TextSkeleton } from '../components/ui'
+import { Empty, ErrorState, PageHead, TextSkeleton } from '../components/ui'
 import type { CalConf, Milestone, MilestoneKind } from '../types'
-import { AutoCrumbs } from '../components/Crumbs'
 
 type EvKind = MilestoneKind | 'conf'
 interface Ev { conf: CalConf; kind: EvKind; at: Date; end?: Date; comment: string }
@@ -97,8 +96,7 @@ function SiteLink({ c }: { c: CalConf }) {
   if (!c.link) return null
   return (
     <a className="btn btn-quiet btn-sm" href={c.link} target="_blank" rel="noreferrer" aria-label={`${c.name} ${c.year} 官網`}>
-      官網<ArrowSquareOut size={14} />
-    </a>
+      官網 </a>
   )
 }
 
@@ -434,11 +432,7 @@ export default function CalendarPage() {
 
   return (
     <div className="page">
-      <AutoCrumbs />
-      <header className="page-head">
-        <h1>會議時程</h1>
-        <p>主要 AI 會議的投稿截止與會期。時間已換算為你的時區（{TZ}），倒數每分鐘更新。</p>
-      </header>
+      <PageHead title="會議時程">時區：{TZ}</PageHead>
 
       <div className="toolbar cal-toolbar">
         <div className="fchips" role="group" aria-label="領域">

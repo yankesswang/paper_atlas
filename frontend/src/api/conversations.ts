@@ -4,6 +4,7 @@ import type { AskFigure, AskResponse, Paper } from '../types'
 export interface NoteRef { conf: string; id: string }
 
 export interface Turn {
+  note_edit?: { revision: string; backup_version: string }
   pdf?: AskResponse['pdf']
   note?: NoteRef
   id: string
@@ -24,7 +25,7 @@ export interface Turn {
 }
 
 export interface ChatSummary {
-  note?: NoteRef
+  note?: NoteRef & { title?: string; title_zh?: string; venue?: string }
   id: string
   title: string
   latest: string

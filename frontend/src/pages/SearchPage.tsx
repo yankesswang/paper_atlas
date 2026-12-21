@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEve
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
-  ArrowClockwise, ArrowRight, ArrowUp, ClockCounterClockwise, MagnifyingGlass,
-  Plus, Sparkle, Stop, X,
+  ArrowClockwise, ArrowsClockwise, ArrowUp, ChatCircleText, ChatsCircle, ClockCounterClockwise,
+  FileText, MagnifyingGlass, Notebook, Plus, Sparkle, Stop, Trash, X,
 } from '@phosphor-icons/react'
 import {
   askStream, getAskModels, getFacets, search,
@@ -12,7 +12,7 @@ import {
 import ImagePreview from '../components/ImagePreview'
 import NoteAnswer from '../components/NoteAnswer'
 import MarkdownMath from '../components/MarkdownMath'
-import PaperCard from '../components/PaperCard'
+import PaperCard, { paperHref } from '../components/PaperCard'
 import { CardSkeleton, Empty, ErrorState, Spinner, fmt } from '../components/ui'
 import { AutoCrumbs } from '../components/Crumbs'
 import {
@@ -22,12 +22,35 @@ import './SearchPage.css'
 
 type Mode = 'ask' | 'search'
 
-const EXAMPLES = [
-  'agent memory 有哪些評測基準?',
-  'ICML 2026 有幾篇 diffusion 的論文?',
-  'retrieval-augmented generation 的主要技術路線之爭與分歧',
-  'KV cache 壓縮在長上下文推理的最新進展',
-]
+const DAY = 86_400_000
+function startOfDay(d: Date) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() }
+
+function relTime(iso: string) {
+  const t = new Date(iso)
+  const diff = Date.now() - t.getTime()
+  if (diff < 60_000) return '剛剛'
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分鐘前`
+  if (startOfDay(t) === startOfDay(new Date())) return t.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })
+  return t.toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+}
+
+function groupChats<T extends { updated: string }>(chats: T[]): [string, T[]][] {
+  const today = startOfDay(new Date())
+  const buckets: [string, (t: number) => boolean][] = [
+    ['今天', t => t >= today],
+    ['昨天', t => t >= today - DAY],
+    ['過去 7 天', t => t >= today - 7 * DAY],
+    ['過去 30 天', t => t >= today - 30 * DAY],
+    ['更早', () => true],
+  ]
+  const out = new Map<string, T[]>()
+  for (const c of chats) {
+    const t = new Date(c.updated).getTime()
+    const label = buckets.find(([, ok]) => ok(t))![0]
+    out.set(label, [...(out.get(label) ?? []), c])
+  }
+  return [...out]
+}
 
 const MODEL_KEY = 'paperatlas_ask_model'
 const loadModel = (): string => {
@@ -165,7 +188,6 @@ function AskBox({
             ))}
           </select>
         )}
-        <span className="hint"><kbd>Enter</kbd> 送出 <kbd>Shift</kbd>+<kbd>Enter</kbd> 換行</span>
         {streaming && onStop ? (
           <button type="button" className="btn btn-sm" onClick={onStop} aria-label="停止生成"
             style={{ width: 36, padding: 0, background: '#ef4444', color: '#fff', borderColor: '#ef4444' }}>
@@ -477,7 +499,6 @@ export default function SearchPage() {
   }
   const showHero = !urlQ && !chatId
   if (showHero) {
-    const f = facetsQ.data
     const filter = historyFilter.trim().toLowerCase()
     const chats = (historyQ.data ?? []).filter(c => [c.title, c.latest].some(q => q.toLowerCase().includes(filter)))
     return (
@@ -485,7 +506,6 @@ export default function SearchPage() {
         <AutoCrumbs />
         <div className="ask-hero fade-in">
           <h1>向論文庫提問</h1>
-          <p>雙語語意檢索頂會論文，結合深度筆記、跨論文關係洞見與主題整合，支援串流回答與多輪追問。</p>
           <AskBox
             key={draft}
             initial={draft}
@@ -499,77 +519,90 @@ export default function SearchPage() {
           />
           {draft && <div role="status">沒有保存這筆回答，已填入問題。按送出才會重新查詢。</div>}
           {filterBar}
-          <div className="suggest">
-            <div>
-              <div className="section-title">範例問題</div>
-              <div className="suggest-list">
-                {EXAMPLES.map((h) => (
-                  <button key={h} className="suggest-item" onClick={() => submit(h, 'ask')}>
-                    <Sparkle size={16} /><span>{h}</span><ArrowRight size={14} className="go" />
-                  </button>
-                ))}
+          <section className="chat-history">
+            <div className="chat-history-head">
+              <div className="chat-history-title">
+                <ChatsCircle size={18} weight="duotone" />
+                <h2>對話紀錄</h2>
+                {!!historyQ.data?.length && <span className="chat-count">{historyQ.data.length}</span>}
               </div>
+              <button className="btn btn-sm" onClick={() => setShowKey(!showKey)}>
+                <ArrowsClockwise size={14} />跨裝置同步
+              </button>
             </div>
-            <div className="chat-history">
-              <div className="chat-history-head">
-                <div className="section-title">對話紀錄</div>
-                <button className="btn btn-sm" onClick={() => setShowKey(!showKey)}>跨裝置同步</button>
-              </div>
-              {showKey && <div className="chat-sync">
-                <p>請備份同步碼。持有此碼的人可讀取及刪除對話，請勿分享。</p>
-                <input className="input" aria-label="本機同步碼" readOnly value={chatKey} onFocus={e => e.target.select()} />
-                <button className="btn btn-sm" onClick={async () => {
-                  const key = window.prompt('請先備份本機同步碼，再輸入另一台裝置的同步碼。切換後不會合併兩邊的紀錄。')?.trim()
-                  if (!key) return
-                  try { await switchChatKey(key) } catch { alert('無法切換，請確認同步碼、紀錄及連線。') }
-                }}>輸入其他裝置的同步碼</button>
-              </div>}
-              {importError && <button className="btn" onClick={() => historyQ.refetch()}>舊紀錄仍在本機，點此重新匯入</button>}
-              {historyQ.isLoading && <Spinner label="正在讀取紀錄…" />}
-              {historyQ.isError && <button className="btn" onClick={() => historyQ.refetch()}>同步失敗，點此重試</button>}
-              {!!historyQ.data?.length && <input className="input" type="search" placeholder="搜尋標題或最近一次提問"
-                value={historyFilter} onChange={e => setHistoryFilter(e.target.value)} />}
-              <div className="suggest-list chat-list">
-                {chats.map(c => (
-                  <div key={c.id} className="chat-row">
-                    <button className="suggest-item" title={c.title} onClick={() => {
-                      setDraft('')
-                      setShowKey(false)
-                      setParams({ chat: c.id })
-                    }}>
-                      <ClockCounterClockwise size={16} />
-                      <span>{c.title}<small>{c.note && '筆記問答 · '}{new Date(c.updated).toLocaleString('zh-TW', {dateStyle:'short', timeStyle:'short'})} · {c.count} 輪{c.count > 1 && ' · ' + c.latest}</small></span>
-                    </button>
-                    <button className="icon-btn" aria-label={`刪除「${c.title}」`} onClick={async () => {
-                      if (!confirm('確定永久刪除整段對話？')) return
-                      try { await deleteChat(chatKey, c.id); await historyQ.refetch() }
-                      catch { alert('刪除失敗，請稍後再試。') }
-                    }}><X size={14} /></button>
-                  </div>
-                ))}
-                {historyQ.isSuccess && !chats.length && <p>{filter ? '查無符合的對話' : '完成問答後會自動儲存在這裡。'}</p>}
-              </div>
-              {recent.length > 0 && <>
-                <div className="section-title">最近查詢</div>
-                <div className="suggest-list chat-list">
-                  {recent.map(r => <div key={r} className="chat-row">
-                    <button className="suggest-item" onClick={() => setDraft(r)}>
-                      <ClockCounterClockwise size={16} /><span>{r}</span>
-                    </button>
-                    <button className="icon-btn" aria-label={`移除「${r}」`} onClick={() => removeRecent(r)}><X size={14} /></button>
-                  </div>)}
+            {showKey && <div className="chat-sync">
+              <p>請備份同步碼。持有此碼的人可讀取及刪除對話，請勿分享。</p>
+              <input className="input" aria-label="本機同步碼" readOnly value={chatKey} onFocus={e => e.target.select()} />
+              <button className="btn btn-sm" onClick={async () => {
+                const key = window.prompt('請先備份本機同步碼，再輸入另一台裝置的同步碼。切換後不會合併兩邊的紀錄。')?.trim()
+                if (!key) return
+                try { await switchChatKey(key) } catch { alert('無法切換，請確認同步碼、紀錄及連線。') }
+              }}>輸入其他裝置的同步碼</button>
+            </div>}
+            {importError && <button className="btn" onClick={() => historyQ.refetch()}>舊紀錄仍在本機，點此重新匯入</button>}
+            {historyQ.isLoading && <Spinner label="正在讀取紀錄…" />}
+            {historyQ.isError && <button className="btn" onClick={() => historyQ.refetch()}>同步失敗，點此重試</button>}
+            {!!historyQ.data?.length && <label className="chat-search">
+              <MagnifyingGlass size={15} />
+              <input type="search" placeholder="搜尋標題或最近一次提問"
+                value={historyFilter} onChange={e => setHistoryFilter(e.target.value)} />
+            </label>}
+            <div className="chat-groups">
+              {groupChats(chats).map(([label, items]) => (
+                <div key={label} className="chat-group">
+                  <div className="chat-group-label">{label}</div>
+                  <ul className="chat-cards">
+                    {items.map(c => (
+                      <li key={c.id} className="chat-card">
+                        <button className="chat-card-main" title={c.title} onClick={() => {
+                          setDraft('')
+                          setShowKey(false)
+                          setParams({ chat: c.id })
+                        }}>
+                          <span className={'chat-card-icon' + (c.note ? ' is-note' : '')}>
+                            {c.note ? <Notebook size={16} /> : <ChatCircleText size={16} />}
+                          </span>
+                          <span className="chat-card-body">
+                            <span className="chat-card-title">{c.title}</span>
+                            {c.note && <span className="chat-card-paper" title={c.note.title || undefined}>
+                              <FileText size={13} />
+                              {c.note.venue && <em>{c.note.venue}</em>}
+                              <span>{c.note.title_zh || c.note.title || `${c.note.conf} · ${c.note.id}`}</span>
+                            </span>}
+                            {c.count > 1 && c.latest !== c.title && <span className="chat-card-latest">↳ {c.latest}</span>}
+                            <span className="chat-card-meta">
+                              {c.note && <span className="chat-tag">筆記問答</span>}
+                              <span>{c.count} 輪</span>
+                              <span aria-hidden>·</span>
+                              <time dateTime={c.updated}>{relTime(c.updated)}</time>
+                            </span>
+                          </span>
+                        </button>
+                        <button className="icon-btn chat-card-del" aria-label={`刪除「${c.title}」`} onClick={async () => {
+                          if (!confirm('確定永久刪除整段對話？')) return
+                          try { await deleteChat(chatKey, c.id); await historyQ.refetch() }
+                          catch { alert('刪除失敗，請稍後再試。') }
+                        }}><Trash size={14} /></button>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-              </>}
+              ))}
+              {historyQ.isSuccess && !chats.length && <div className="chat-empty">
+                <ChatsCircle size={28} weight="duotone" />
+                <p>{filter ? '查無符合的對話' : '完成問答後會自動儲存在這裡。'}</p>
+              </div>}
             </div>
-          </div>
-          {f && (
-            <div className="lib-stats">
-              <div><b>{fmt(f.total)}</b>篇論文</div>
-              <div><b>{f.confs.length}</b>個會議</div>
-              <div><b>{fmt(f.llm)}</b>篇 LLM 相關</div>
-              <div><b>{fmt(f.noted)}</b>篇深度筆記</div>
-            </div>
-          )}
+            {recent.length > 0 && <div className="chat-recent">
+              <div className="chat-group-label">最近查詢</div>
+              <div className="chat-chips">
+                {recent.map(r => <span key={r} className="chat-chip">
+                  <button onClick={() => setDraft(r)} title={r}><ClockCounterClockwise size={13} />{r}</button>
+                  <button className="chat-chip-x" aria-label={`移除「${r}」`} onClick={() => removeRecent(r)}><X size={11} /></button>
+                </span>)}
+              </div>
+            </div>}
+          </section>
         </div>
       </div>
     )
@@ -618,7 +651,7 @@ export default function SearchPage() {
   return (
     <div className="page" style={{ maxWidth: refOpen ? 1340 : 1040 }}>
       <div className="ask-head-bar">
-        <AutoCrumbs extra={[{ label: `對話（${turns.length} 輪）` }]} />
+        <AutoCrumbs extra={[{ label: '對話' }]} />
         <button type="button" className="btn btn-sm" onClick={resetChat} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
           <Plus size={14} /> 開啟新對話
         </button>
@@ -626,10 +659,19 @@ export default function SearchPage() {
 
       <div className={`results ${refOpen ? '' : 'ask-results-single'}`}>
         <div style={{ minWidth: 0 }}>
-          {turns[0]?.note && <p className="ask-note-scope">筆記問答 · {turns[0].sources[0]?.title}</p>}
+          {turns[0]?.note && (() => {
+            const n = turns[0].note!
+            return <p className="ask-note-scope">
+              <span className="ask-note-label">筆記問答</span>
+              <a href={paperHref(n.conf, n.id)} target="_blank" rel="noopener noreferrer" title="在新分頁開啟論文筆記">
+                {turns[0].sources[0]?.title || `${n.conf} · ${n.id}`}
+              </a>
+            </p>
+          })()}
           <div className="ask-thread">
             {turns.map((t, idx) => {
               const isLast = idx === turns.length - 1
+              const showModel = t.model && t.model !== turns.slice(0, idx).reverse().find(previous => previous.model)?.model
               const rendered = linkifyCitations(t.answer, t.sources.length)
               const tCited = citedNums(t.answer, t.sources.length)
               const allFigs = t.figures ?? []
@@ -638,16 +680,16 @@ export default function SearchPage() {
                 <div key={t.id} className="ask-turn">
                   <div className="ask-q">{t.query}</div>
                   <article className="panel answer" aria-label="回答">
-                    <div className="answer-meta">
+                    {!t.note && <div className="answer-meta">
                       {t.route && <span className="tag tag-acc">{t.route}</span>}
-                      {t.model && <span className="tag">{t.model}</span>}
+                      {showModel && <span className="tag">{t.model}</span>}
                       {t.total != null && <span className="tag">命中 <span className="num">{fmt(t.total)}</span> 篇</span>}
                       {t.edges_used ? <span className="tag">跨論文洞見 {t.edges_used} 條</span> : null}
                       {t.topics_used && t.topics_used.length > 0 && (
                         <span className="tag">主題整合 {t.topics_used.length}</span>
                       )}
-                      {t.status && <span className="ask-status"><Spinner label={t.status} /></span>}
-                    </div>
+                    </div>}
+                    {t.status && <div className="ask-status"><Spinner label={t.status} /></div>}
 
                     {t.embed_warning && <div className="ask-warn">{t.embed_warning}</div>}
                     {t.error && (
@@ -664,7 +706,7 @@ export default function SearchPage() {
 
                     {tFigs.length > 0 && (
                       <div className="ask-figs">
-                        <div className="ask-figs-title">關鍵圖表（點擊放大）</div>
+                        <div className="ask-figs-title">關鍵圖表</div>
                         <div className="ask-figs-grid">
                           {tFigs.map((fig) => (
                             <figure
@@ -687,13 +729,13 @@ export default function SearchPage() {
                             if (refOpen && activeTurnId === t.id) setRefOpen(false)
                             else { setActiveTurnId(t.id); setShowAllSrc(false); setRefOpen(true) }
                           }}>
-                            {refOpen && activeTurnId === t.id ? '收合引用來源' : `查看引用來源（${tCited.size} 篇）`}
+                            {refOpen && activeTurnId === t.id ? '收合引用' : `引用（${tCited.size}）`}
                           </button>
                         )}
                         {isLast && (
                           <button type="button" className="btn btn-sm" onClick={() => runAsk(t.query, { replaceLast: true })}
                             style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                            <ArrowClockwise size={13} /> 用目前模型重新生成
+                            <ArrowClockwise size={13} /> 重新生成
                           </button>
                         )}
                       </div>

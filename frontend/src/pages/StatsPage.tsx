@@ -48,7 +48,7 @@ export default function StatsPage() {
 
   return (
     <div className="page">
-      <PageHead title="統計全景">論文庫的組成：來源會議、發表形式與研究主題分布。</PageHead>
+      <PageHead title="統計全景">論文庫的組成</PageHead>
       <div className="kpis">
         {[
           { label: '論文總數', value: data?.total, sub: `${confRows.length} 個會議` },

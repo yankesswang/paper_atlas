@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import MarkdownMath from './MarkdownMath'
 import { getNoteIndex } from '../api/client'
 import { REL_LABEL } from './knowledge'
+import { referencesLast } from './noteReferences'
 
 /* Obsidian 筆記 → 網頁:
    - YAML frontmatter 拆出來,改顯示成 meta 列 + tag 標籤(不再以原始文字出現在正文)
@@ -138,7 +139,7 @@ function relationCards(md: string, papers: NotePaperRef[] = []): string {
 }
 
 function obsidianToMd(body: string, index: Record<string, string>, papers: NotePaperRef[] = []): string {
-  return relationCards(insightCards(body), papers)
+  return relationCards(insightCards(referencesLast(body)), papers)
     // Obsidian 連結圖用的「相關論文 / 所屬主題」區段:網頁上只會顯示檔名與空項目,右側欄已有同樣資訊
     .replace(/\n*<!--graph:start-->[\s\S]*?(?:<!--graph:end-->|$)\n*/g, '\n')
     // **粗體** 緊貼中文標點(例:「解中**,98%**」)時 marked 認不出來會露出星號 → 直接轉成 <strong>

@@ -1,5 +1,6 @@
+import DOMPurify from 'dompurify'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { marked, Marked } from 'marked'
+import { Marked, type MarkedExtension } from 'marked'
 import katex from 'katex'
 import ImagePreview from './ImagePreview'
 import { renderMermaid } from './mermaid'
@@ -12,15 +13,35 @@ import { useTheme } from '../theme'
 const escapeHtml = (t: string) =>
   t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-// 使用者自己寫的筆記：原始 HTML 一律轉成文字，連結只允許 http(s)/mailto/站內路徑
-const safeMarked = new Marked({
+// 中文引號與標點緊鄰 **、或模型在 ** 內多放空白時，仍辨識成粗體。
+// 交由 inline tokenizer 處理，讓程式碼、HTML 屬性與已暫存的公式保持原樣。
+const cjkStrong: MarkedExtension = {
+  extensions: [{
+    name: 'cjkStrong',
+    level: 'inline',
+    start: (src) => src.indexOf('**'),
+    tokenizer(src) {
+      const match = /^\*\*(?!\*)([^*\n]+?)\*\*(?!\*)/.exec(src)
+      const text = match?.[1].trim()
+      if (!match || !text) return
+      return { type: 'cjkStrong', raw: match[0], tokens: this.lexer.inlineTokens(text) }
+    },
+    renderer(token) {
+      return `<strong>${this.parser.parseInline(token.tokens ?? [])}</strong>`
+    },
+  }],
+}
+const defaultMarked = new Marked(cjkStrong)
+
+// 問答與個人筆記：僅允許無屬性的 HTML 換行，其餘原始 HTML 轉成文字。
+const safeMarked = new Marked(cjkStrong, {
   renderer: {
-    html: (html: string) => escapeHtml(html),
+    html: (html: string) => /^<br\s*\/?>\s*$/i.test(html) ? '<br>' : escapeHtml(html),
     link: (href: string, title: string | null | undefined, text: string) => {
       const ok = /^(https?:|mailto:|\/|#)/i.test(href ?? '')
       if (!ok) return text
       const t = title ? ` title="${escapeHtml(title)}"` : ''
-      return `<a href="${escapeHtml(href)}"${t} target="_blank" rel="noreferrer">${text}</a>`
+      return `<a href="${escapeHtml(href)}"${t} target="_blank" rel="noopener noreferrer">${text}</a>`
     },
     image: (_href: string, _title: string | null, text: string) => escapeHtml(text),
   },
@@ -35,14 +56,11 @@ function mdWithMath(src: string, safe = false): string {
     return key
   }
   const s = src
-    // CommonMark:結尾 ** 前是標點、後面緊接中文時不算粗體(「**一句話：**這是」會原樣顯示星號)
-    // → 把結尾標點移到 ** 外面
-    .replace(/\*\*([^*\n]+?)([：:，,。；;！!？?、）)」』])\*\*(?=[^\s*])/g, '**$1**$2')
     .replace(/\$\$([\s\S]+?)\$\$/g, (_, m) => stash(m, true))
     .replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => stash(m, true))
     .replace(/\\\(([\s\S]+?)\\\)/g, (_, m) => stash(m, false))
     .replace(/(?<!\\)\$(?!\s)([^$\n]+?)(?<![\s\\])\$/g, (_, m) => stash(m, false))
-  let html = (safe ? safeMarked : marked).parse(s, { async: false }) as string
+  let html = (safe ? safeMarked : defaultMarked).parse(s, { async: false }) as string
   html = html.replace(/zZmathZz(\d+)zZendZz/g, (_, i) => {
     const { tex, display } = store[+i]
     const esc = tex.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -94,14 +112,34 @@ function renderMath(root: HTMLElement) {
   })
 }
 
+// 圖說以分號分隔的說明各自換行；保留行內格式、公式與程式碼。
+function splitFigureCaption(caption: HTMLElement) {
+  const walker = document.createTreeWalker(caption, NodeFilter.SHOW_TEXT)
+  const nodes: Text[] = []
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text
+    if (!node.parentElement?.closest('code, pre, .mx, .katex') && /[；;]\s*\S/.test(node.data)) nodes.push(node)
+  }
+  for (const node of nodes) {
+    const fragment = document.createDocumentFragment()
+    node.data.split(/(?<=[；;])\s*/).forEach((part, index) => {
+      if (index) fragment.append(document.createElement('br'))
+      fragment.append(document.createTextNode(part))
+    })
+    node.replaceWith(fragment)
+  }
+  if (nodes.length) caption.classList.add('figure-caption-split')
+}
+
 export default function MarkdownMath({ src, className, safe }: { src: string; className?: string; safe?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const [image, setImage] = useState<{ src: string; alt: string } | null>(null)
-  const html = useMemo(() => ({ __html: mdWithMath(src, safe) }), [src, safe])
+  const html = useMemo(() => ({ __html: DOMPurify.sanitize(mdWithMath(src, safe), { USE_PROFILES: { html: true }, ADD_ATTR: ['target'] }) }), [src, safe])
   const { resolved: theme } = useTheme()
 
   useEffect(() => {
     if (!ref.current) return
+    ref.current.querySelectorAll<HTMLElement>('p > img + em').forEach(splitFigureCaption)
     renderMath(ref.current)
     ref.current.querySelectorAll<HTMLImageElement>('img[src]').forEach((img) => {
       img.classList.add('md-image-zoom')

@@ -92,8 +92,8 @@ export const confirmRemove = (item?: LibraryItem) =>
   !item || (!item.note.trim() && !item.tags.length && !item.collections.length) ||
   window.confirm('取消收藏會一併刪除這篇的筆記、標籤與分類，確定嗎？')
 
-export function PaperLibraryActions({ paper, variant = 'icon' }: {
-  paper: PaperRef; variant?: 'icon' | 'btn'
+export function PaperLibraryActions({ paper, variant = 'icon', action = 'all' }: {
+  paper: PaperRef; variant?: 'icon' | 'btn'; action?: 'all' | 'save' | 'read'
 }) {
   const library = useLibrary()
   const save = useSaveItem()
@@ -116,17 +116,17 @@ export function PaperLibraryActions({ paper, variant = 'icon' }: {
   const saveLabel = saved ? '取消收藏' : '收藏'
   return (
     <div className={`paper-library-actions ${iconOnly ? 'pcard-actions' : ''}`}>
-      <button type="button" className={`${buttonClass} ${read ? 'marked-read' : ''}`}
+      {action !== 'save' && <button type="button" className={`${buttonClass} ${read ? 'marked-read' : ''}`}
         aria-label={readLabel} title={readLabel} disabled={pending || read}
         onClick={() => save.mutate({ paper, patch: { status: 'done' }, readOnly: true })}>
         <Check size={iconOnly ? 18 : 16} weight={read ? 'bold' : 'regular'} aria-hidden="true" />
         {!iconOnly && readLabel}
-      </button>
-      <button type="button" className={`${buttonClass} save-btn ${saved ? 'saved' : ''}`}
+      </button>}
+      {action !== 'read' && <button type="button" className={`${buttonClass} save-btn ${saved ? 'saved' : ''}`}
         aria-label={saveLabel} title={saveLabel} aria-pressed={saved} disabled={pending} onClick={toggleSave}>
         <BookmarkSimple size={iconOnly ? 18 : 16} weight={saved ? 'fill' : 'regular'} aria-hidden="true" />
         {!iconOnly && (saved ? '已收藏' : '收藏')}
-      </button>
+      </button>}
       {(save.isError || remove.isError) && <span className="paper-library-error" role="alert">操作失敗，請重試。</span>}
     </div>
   )
@@ -168,8 +168,8 @@ export function TagInput({ value, onChange, suggestions, id }: {
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error'
 
-/** 論文頁的「我的筆記」面板（已收藏時顯示）。 */
-export function NotePanel({ paper, item }: { paper: PaperRef; item: LibraryItem }) {
+/** 論文頁的「我的筆記」面板（以右側抽屜呈現）。 */
+export function NotePanel({ paper, item, onClose }: { paper: PaperRef; item: LibraryItem; onClose?: () => void }) {
   const lib = useLibrary()
   const qc = useQueryClient()
   const save = useSaveItem()
@@ -209,6 +209,21 @@ export function NotePanel({ paper, item }: { paper: PaperRef; item: LibraryItem 
   // 離開頁面前把還沒送出的內容存掉
   useEffect(() => () => flush(), []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const handleClose = () => {
+    flush()
+    onClose?.()
+  }
+
+  useEffect(() => {
+    if (!onClose) return
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') handleClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onClose])
+
   const textRef = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     const el = textRef.current
@@ -235,15 +250,22 @@ export function NotePanel({ paper, item }: { paper: PaperRef; item: LibraryItem 
   const toggleCol = (id: string) =>
     patch({ collections: item.collections.includes(id) ? item.collections.filter((c) => c !== id) : [...item.collections, id] })
 
-  return (
-    <section className="panel mynote" aria-labelledby="mynote-h">
+  const body = (
+    <section className={`panel mynote${onClose ? ' mynote-in-drawer' : ''}`} aria-labelledby="mynote-h">
       <div className="mynote-head">
         <h2 id="mynote-h"><NotePencil size={16} />我的筆記</h2>
-        <span className={`save-state ${state}`} role="status">
-          {state === 'saving' && '儲存中…'}
-          {state === 'saved' && <><Check size={13} weight="bold" />已儲存</>}
-          {state === 'error' && <>儲存失敗<button type="button" className="link-btn" onClick={() => patch({ note: draft })}>重試</button></>}
-        </span>
+        <div className="mynote-head-actions">
+          <span className={`save-state ${state}`} role="status">
+            {state === 'saving' && '儲存中…'}
+            {state === 'saved' && <><Check size={13} weight="bold" />已儲存</>}
+            {state === 'error' && <>儲存失敗<button type="button" className="link-btn" onClick={() => patch({ note: draft })}>重試</button></>}
+          </span>
+          {onClose && (
+            <button type="button" className="icon-btn" aria-label="關閉我的筆記" onClick={handleClose}>
+              <X size={16} />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="mynote-row">
@@ -303,5 +325,14 @@ export function NotePanel({ paper, item }: { paper: PaperRef; item: LibraryItem 
         )}
       </div>
     </section>
+  )
+
+  if (!onClose) return body
+  return (
+    <div className="mynote-backdrop" onClick={handleClose}>
+      <aside className="mynote-drawer" role="dialog" aria-modal="true" aria-labelledby="mynote-h" onClick={(e) => e.stopPropagation()}>
+        {body}
+      </aside>
+    </div>
   )
 }

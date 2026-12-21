@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
-  ArrowLeft, ArrowRight, ArrowSquareOut, ArrowsOutSimple, BookOpen, CaretRight,
+  ArrowLeft, ArrowRight, ArrowsOutSimple, BookOpen, CaretRight,
   Check, CheckCircle, Prohibit, Sparkle, Stack, Warning, X,
 } from '@phosphor-icons/react'
 import { getConceptPage, getPaperSections, type TopicPaper } from '../api/client'
@@ -209,8 +209,7 @@ function ConceptLayer({
 
       <div className="peel-foot">
         <Link to={`/concepts/${encodeURIComponent(slug)}`} className="btn btn-ghost btn-sm">
-          前往概念詞表管理別名 <ArrowSquareOut size={14} />
-        </Link>
+          前往概念詞表管理別名 </Link>
       </div>
     </div>
   )
@@ -364,8 +363,7 @@ function PaperLayer({
 
       <div className="peel-foot">
         <Link to={paperHref(pConf, pid)} className="btn btn-ghost btn-sm">
-          另開完整論文頁 <ArrowSquareOut size={14} />
-        </Link>
+          另開完整論文頁 </Link>
       </div>
     </div>
   )

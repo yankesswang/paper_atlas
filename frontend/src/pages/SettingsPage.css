@@ -1,4 +1,33 @@
 /* 系統設定頁：Embedding 模型切換與索引建置 */
+.np-section { max-width: 980px; margin-bottom: 48px; }
+.np-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 16px; }
+.np-heading h2 { margin: 0 0 8px; font-size: 24px; }
+.np-heading p { margin: 0 0 20px; color: var(--txt-2); line-height: 1.7; }
+.np-toolbar, .np-pagination { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.np-tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); gap: 20px; }
+.np-tabs button { padding: 12px 0; color: var(--txt-2); border-bottom: 2px solid transparent; }
+.np-tabs button.is-active { color: var(--acc); border-bottom-color: var(--acc); }
+.np-meta { font-size: 14px; color: var(--txt-3); line-height: 1.65; overflow-wrap: anywhere; }
+.np-fields { display: grid; gap: 20px; padding: 0; margin: 0; border: 0; }
+.np-fields > button { justify-self: start; }
+.np-fields label { display: grid; gap: 8px; color: var(--txt-2); }
+.np-fields .input { width: 100%; font-size: 16px; line-height: 1.65; }
+.np-rule { display: grid; gap: 14px; padding: 20px 0; border-bottom: 1px solid var(--line); }
+.np-rule .np-check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.np-remove { justify-self: start; font-size: 14px; color: var(--txt-3); text-decoration: underline; text-underline-offset: 3px; }
+.np-history details { border-bottom: 1px solid var(--line); padding: 16px 0; }
+.np-history summary { cursor: pointer; line-height: 1.65; color: var(--txt); }
+.np-history summary span { display: block; margin: 4px 0 0 20px; color: var(--txt-2); overflow-wrap: anywhere; }
+.np-version { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.np-version > div { min-width: 0; }
+.np-history pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.75; max-height: 500px; overflow: auto; }
+.np-change-body { padding: 16px 0 0 20px; }
+.np-change-body > p { white-space: pre-wrap; line-height: 1.7; }
+.np-change-body > a { color: var(--acc); text-decoration: underline; }
+.np-pagination { margin-top: 20px; font-size: 14px; }
+.np-unlock { display: flex; flex-wrap: wrap; gap: 12px; }
+.np-unlock p { width: 100%; }
+@media (max-width: 640px) { .np-version { grid-template-columns: 1fr; } .np-tabs { gap: 14px; } }
 
 .slist {
   display: flex;

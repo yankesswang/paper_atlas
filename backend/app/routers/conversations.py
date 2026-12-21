@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Path
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Request
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 
@@ -40,8 +40,8 @@ def save_turn(user: str, chat: str, position: int, turn: dict, replace: str | No
 
 
 @router.get("")
-def conversations(user: str = Depends(owner)):
-    return list(get_db().chat_turns.aggregate([
+def conversations(request: Request, user: str = Depends(owner)):
+    chats = list(get_db().chat_turns.aggregate([
         {"$match": {"owner": user}},
         {"$sort": {"chat": 1, "position": 1}},
         {"$group": {"_id": "$chat", "title": {"$first": "$turn.query"},
@@ -50,6 +50,17 @@ def conversations(user: str = Depends(owner)):
         {"$sort": {"updated": -1, "_id": 1}},
         {"$project": {"_id": 0, "id": "$_id", "title": 1, "note": 1, "latest": 1, "count": 1, "updated": 1}},
     ], allowDiskUse=True))
+    store = getattr(request.app.state, "store", None)
+    if store is not None:
+        for c in chats:
+            note = c.get("note")
+            if not isinstance(note, dict):
+                continue
+            i = store.by_key.get(f"{note.get('conf')}:{note.get('id')}")
+            if i is not None:
+                m = store.meta[i]
+                note.update(title=m.get("title", ""), title_zh=m.get("title_zh", ""), venue=m.get("venue", ""))
+    return chats
 
 
 @router.get("/{chat}")

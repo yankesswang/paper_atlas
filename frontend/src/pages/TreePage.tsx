@@ -198,9 +198,8 @@ export default function TreePage() {
         {!hasSel && (
           <>
             <PageHead title="分類樹">
-              依論文統一的兩層分類（大分類 → 子分類）瀏覽全庫與筆記覆蓋進度。
               {treeQ.data && (
-                <> 共 <b>{fmt(treeQ.data.total)}</b> 篇論文，已寫筆記 <b>{fmt(treeQ.data.total_notes)}</b> 篇（{pct(treeQ.data.total_notes, treeQ.data.total)}%）。</>
+                <><b>{fmt(treeQ.data.total)}</b> 篇論文 · <b>{fmt(treeQ.data.total_notes)}</b> 篇筆記（{pct(treeQ.data.total_notes, treeQ.data.total)}%）</>
               )}
             </PageHead>
             {treeQ.isLoading && <CardSkeleton count={6} />}

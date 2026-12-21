@@ -3,9 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowClockwise, ArrowRight, Plus, Trash } from '@phosphor-icons/react'
 import { deleteVenue, getVenues, resumeVenue } from '../api/client'
 import JobProgress from '../components/JobProgress'
-import { ErrorState, TextSkeleton, fmt } from '../components/ui'
+import { ErrorState, PageHead, TextSkeleton, fmt } from '../components/ui'
 import type { Venue } from '../types'
-import { AutoCrumbs } from '../components/Crumbs'
 
 const STATUS: Record<Venue['status'], { text: string; cls: string }> = {
   ready: { text: '已上線', cls: 'tag-ok' },
@@ -53,14 +52,7 @@ export default function VenuesPage() {
 
   return (
     <div className="page">
-      <AutoCrumbs />
-      <header className="page-head head-row">
-        <div>
-          <h1>會議管理</h1>
-          <p>論文庫收錄的會議。新增會議後，系統會在背景抓取論文、分類、建立索引，完成後自動上線。</p>
-        </div>
-        <Link className="btn btn-primary" to="/venues/new"><Plus size={16} weight="bold" />新增會議</Link>
-      </header>
+      <PageHead title="會議管理" actions={<Link className="btn btn-primary" to="/venues/new"><Plus size={16} weight="bold" />新增會議</Link>}>管理收錄會議</PageHead>
 
       {jobId && (
         <JobProgress key={jobId} jobId={jobId} onJobChange={(id) => setSp({ job: id })}

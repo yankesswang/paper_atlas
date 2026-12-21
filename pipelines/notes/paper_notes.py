@@ -22,6 +22,7 @@ import re
 import subprocess
 import time
 import urllib.parse
+from html.parser import HTMLParser
 from hashlib import sha256
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -291,6 +292,52 @@ def arxiv_lookup(title: str) -> dict | None:
     return best
 
 
+def html_figures(html: str) -> list[dict]:
+    """Keep nested subfigures inside their numbered parent figure."""
+    class Figures(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.depth = 0
+            self.caption = False
+            self.current = None
+            self.items = []
+
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if tag == "figure":
+                if not self.depth:
+                    self.current = {"images": [], "caption": "", "nested": False}
+                else:
+                    self.current["nested"] = True
+                self.depth += 1
+            elif self.depth:
+                if tag == "img" and attrs.get("src"):
+                    self.current["images"].append(attrs["src"])
+                elif tag == "object" and re.search(r"\.svg(?:\?|$)", attrs.get("data", ""), re.I):
+                    self.current["images"].append(attrs["data"])
+                elif tag == "figcaption" and self.depth == 1:
+                    self.caption = True
+
+        def handle_endtag(self, tag):
+            if tag == "figcaption" and self.depth == 1:
+                self.caption = False
+            elif tag == "figure" and self.depth:
+                self.depth -= 1
+                if not self.depth:
+                    self.current["caption"] = re.sub(r"\s+", " ", self.current["caption"]).strip()[:400]
+                    self.items.append(self.current)
+                    self.current = None
+                    self.caption = False
+
+        def handle_data(self, data):
+            if self.caption and self.current is not None:
+                self.current["caption"] += data
+
+    parser = Figures()
+    parser.feed(html)
+    return parser.items
+
+
 def fetch_figures(arxiv_id: str, max_figs: int = 8, *, fetch=None,
                   pdf_fallback: bool = True) -> list[dict]:
     """從 arXiv HTML 版抓 figure 圖檔 + caption(無多模態也能嵌圖:
@@ -317,24 +364,23 @@ def fetch_figures(arxiv_id: str, max_figs: int = 8, *, fetch=None,
     figs = []
     failed = 0
     composite: list[dict] = []  # 由多張小圖拼成的圖(HTML 沒有整張圖)→ 稍後改用 PDF 截圖
-    for block in re.findall(r"<figure[^>]*>(.*?)</figure>", h, re.S)[: max_figs * 3]:
-        img = (re.search(r'<img[^>]+src="([^"]+)"', block)
-               or re.search(r'<object[^>]+data="([^"]+\.svg(?:\?[^"]*)?)"', block, re.I))
-        cap = re.search(r"<figcaption[^>]*>(.*?)</figcaption>", block, re.S)
-        if not img:
+    for index, figure in enumerate(html_figures(h)[: max_figs * 3], 1):
+        if not figure["images"]:
             continue
+        caption = figure["caption"]
+        number = re.search(r"(?:Figure|Fig\.?)\s*(\d+)", caption, re.I)
+        figure_num = int(number.group(1)) if number else index
         # TikZ / 多面板圖在 HTML 版會拆成好幾張 <img>;只取第一張會把「圖中的例圖」
         # (例:架構圖裡的一張車子照片)誤當成整張圖 → 標記起來,改從 PDF 依圖說截整張
-        if len(re.findall(r"<img\b", block)) > 1:
-            caption = H.unescape(re.sub(r"<[^>]+>", " ", cap.group(1))).strip() if cap else ""
-            entry = {"fname": f"arxiv_{arxiv_id.split('v')[0].replace('.', '_')}_fig{len(figs)+1:02d}.png",
+        if len(figure["images"]) > 1:
+            entry = {"fname": f"arxiv_{arxiv_id.split('v')[0].replace('.', '_')}_fig{figure_num:02d}.png",
                      "caption": re.sub(r"\s+", " ", caption)[:400], "data": b""}
             figs.append(entry)
             composite.append(entry)
             if len(figs) >= max_figs:
                 break
             continue
-        src = img.group(1)
+        src = figure["images"][0]
         if src.startswith("data:"):
             continue
         src = src.lstrip("/")
@@ -346,11 +392,9 @@ def fetch_figures(arxiv_id: str, max_figs: int = 8, *, fetch=None,
             url = "https://arxiv.org/html/" + src
         else:
             url = base + src
-        caption = H.unescape(re.sub(r"<[^>]+>", " ", cap.group(1))).strip() if cap else ""
-        caption = re.sub(r"\s+", " ", caption)[:400]
         is_svg = bool(re.search(r"\.svg(?:\?|$)", url, re.I))
         ext = "png" if is_svg else (re.search(r"\.(png|jpe?g|gif|webp)(?:\?|$)", url, re.I) or [None, "png"])[1].lower()
-        fname = f"arxiv_{arxiv_id.split('v')[0].replace('.', '_')}_fig{len(figs)+1:02d}.{ext}"
+        fname = f"arxiv_{arxiv_id.split('v')[0].replace('.', '_')}_fig{figure_num:02d}.{ext}"
         try:
             data = fetch(url, timeout=60)
             if is_svg:
@@ -628,7 +672,10 @@ def _crop_figures_by_caption(pdf: bytes, base: str, max_figs: int) -> list[dict]
             full = not two_col or crect.width > 0.55 * pw
             x0, x1 = (0, pw) if full else ((0, pw / 2 + 5) if crect.x1 < pw / 2 + 20 else (pw / 2 - 5, pw))
             ceiling = max([y for y in prev_caps if y < crect.y0 - 1] + [0])
-            cand = sorted((r for r in shapes if r.x0 >= x0 - 2 and r.x1 <= x1 + 2
+            labels = [fitz.Rect(b[:4]) for b in blocks
+                      if re.match(r"^\s*\([a-z]\)", b[4])
+                      and 0 <= crect.y0 - b[3] <= 24 and b[3] - b[1] < 36]
+            cand = sorted((r for r in [*shapes, *labels] if r.x0 >= x0 - 2 and r.x1 <= x1 + 2
                            and r.y1 <= crect.y0 + 2 and r.y0 >= ceiling),
                           key=lambda r: -r.y1)
             region = None
@@ -662,9 +709,10 @@ def _crop_figures_by_caption(pdf: bytes, base: str, max_figs: int) -> list[dict]
                 break
         if len(figs) >= max_figs:
             break
-    figs.sort(key=lambda f: f.pop("_num"))
-    for i, f in enumerate(figs):  # 依圖號重新編檔名,保持與正文順序一致
-        f["fname"] = f"{base}_fig{i+1:02d}.png"
+    figs.sort(key=lambda f: f["_num"])
+    for f in figs:  # 保留原圖號,不能因跳過某張圖就把 Figure 4 重新命名成 Figure 1
+        num = f.pop("_num")
+        f["fname"] = f"{base}_fig{num:02d}.png"
     return figs
 
 

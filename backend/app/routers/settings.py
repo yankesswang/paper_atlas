@@ -10,19 +10,83 @@ from pathlib import Path
 from typing import Any
 from urllib.request import urlopen
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field, model_validator
 
 from ..config import settings
 from ..db import get_db, load_blob, save_blob
 from ..deps import get_store
 from ..store import Store
+from .. import note_preferences
+from . import note_edit
+import json
+import re
 
 REPO = Path(__file__).resolve().parents[3]
 REINDEX_SCRIPT = REPO / "scripts" / "reindex_embeddings.py"
 REINDEX_LOG = REPO / "logs" / "embedding_reindex.log"
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+
+class NoteRule(BaseModel):
+    id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
+    title: str = Field(min_length=1, max_length=120)
+    text: str = Field(min_length=1, max_length=4000)
+    enabled: bool = True
+
+
+class NotePreferencesIn(BaseModel):
+    revision: int = Field(ge=1)
+    rules: list[NoteRule] = Field(max_length=60)
+    notes: str = Field(default="", max_length=12000)
+    reason: str = Field(min_length=1, max_length=1000)
+
+    @model_validator(mode="after")
+    def unique_rules(self):
+        if len({rule.id for rule in self.rules}) != len(self.rules):
+            raise ValueError("偏好 ID 不可重複")
+        if not self.reason.strip() or any(not r.title.strip() or not r.text.strip() for r in self.rules):
+            raise ValueError("偏好與修改原因不可為空白")
+        return self
+
+
+@router.get("/note-preferences", dependencies=[Depends(note_edit.authorize)])
+@router.post("/note-preferences/read", dependencies=[Depends(note_edit.authorize)])
+def get_note_preferences():
+    return {**note_preferences.read_preferences(), "pipeline_applied": False}
+
+
+@router.put("/note-preferences", dependencies=[Depends(note_edit.authorize)])
+def put_note_preferences(body: NotePreferencesIn):
+    return {**note_preferences.update_preferences(body.revision, [r.model_dump() for r in body.rules],
+                                                 body.notes, body.reason), "pipeline_applied": False}
+
+
+@router.get("/note-preferences/changes", dependencies=[Depends(note_edit.authorize)])
+@router.post("/note-preferences/changes", dependencies=[Depends(note_edit.authorize)])
+def note_changes(offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
+    paths = sorted(note_edit.BACKUPS.glob("*/*.md.json"), key=lambda p: p.name, reverse=True)
+    items = []
+    for path in paths[offset:offset + limit]:
+        try:
+            event = json.loads(path.read_text(encoding="utf-8"))
+            items.append({k: v for k, v in event.items() if k != "diff"})
+        except (OSError, ValueError):
+            continue
+    return {"items": items, "total": len(paths), "offset": offset}
+
+
+@router.get("/note-preferences/changes/{change_id}", dependencies=[Depends(note_edit.authorize)])
+@router.post("/note-preferences/changes/{change_id}", dependencies=[Depends(note_edit.authorize)])
+def note_change(change_id: str):
+    if not re.fullmatch(r"[0-9a-f]{64}:\d{8}T\d{6}\.\d{6}Z\.md", change_id):
+        raise HTTPException(404, "找不到改動紀錄")
+    folder, version = change_id.split(":")
+    path = note_edit.BACKUPS / folder / (version + ".json")
+    if not path.is_file():
+        raise HTTPException(404, "找不到改動紀錄")
+    return json.loads(path.read_text(encoding="utf-8"))
 
 _PROC_LOCK = threading.Lock()
 _REINDEX_PROC: subprocess.Popen | None = None

@@ -44,6 +44,7 @@ class NoteRef(BaseModel):
 class AskReq(SearchReq):
     note: NoteRef | None = None
     conversation: ChatSave | None = None
+    allow_note_edit: bool = False
 
 
 # ── 回應(寬鬆:保留 Store 原始欄位)──

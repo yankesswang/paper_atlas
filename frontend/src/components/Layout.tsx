@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
-  ChatCircleText, Funnel, MapTrifold, TreeStructure, Lightbulb, ChartBar,
-  Sun, Moon, Desktop, Compass, Buildings, CalendarDots, BookmarksSimple, Sparkle, Graph, Books, List, X, NewspaperClipping, ListChecks, NotePencil, GithubLogo, Intersect, Gear, type Icon,
+  SidebarSimple, ChatCircleText, Funnel, MapTrifold, TreeStructure, Lightbulb, ChartBar,
+  Sun, Moon, Desktop, Compass, Buildings, CalendarDots, BookmarksSimple, Sparkle, Graph, Books, List, X, NewspaperClipping, Newspaper, ListChecks, NotePencil, GithubLogo, Intersect, Gear, type Icon,
 } from '@phosphor-icons/react'
 import { useTheme, type ThemePref } from '../theme'
 import { useNewTabLinks } from './newTabLinks'
@@ -10,6 +10,7 @@ import { useNewTabLinks } from './newTabLinks'
 const NAV: { label: string; items: { to: string; label: string; icon: Icon }[] }[] = [
   { label: '每日動態', items: [
     { to: '/digest', label: 'AI Digest', icon: NewspaperClipping },
+    { to: '/news', label: '新聞庫', icon: Newspaper },
     { to: '/repos', label: 'Repo 解析', icon: GithubLogo },
   ] },
   { label: '論文探索', items: [
@@ -49,6 +50,12 @@ export default function Layout() {
   const loc = useLocation()
   useNewTabLinks()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try { return localStorage.getItem('paperatlas_sidebar_collapsed') === '1' } catch { return false }
+  })
+  useEffect(() => {
+    try { localStorage.setItem('paperatlas_sidebar_collapsed', sidebarCollapsed ? '1' : '0') } catch { /* Keep the toggle usable when storage is unavailable. */ }
+  }, [sidebarCollapsed])
   const menuToggle = useRef<HTMLButtonElement>(null)
   const mainRef = useRef<HTMLElement>(null)
   const first = useRef(true)
@@ -68,7 +75,7 @@ export default function Layout() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
       <a href="#main" className="skip-link">跳至主要內容</a>
       <aside className="sidebar"
         onBlur={(event) => {
@@ -80,13 +87,17 @@ export default function Layout() {
           setMenuOpen(false)
           menuToggle.current?.focus()
         }}>
-        <Link className="brand" to="/" onClick={() => closeMenuOnCurrentPage('/')}>
-          <span className="brand-mark"><Compass size={19} weight="bold" aria-hidden="true" /></span>
-          <div>
-            <div className="brand-name">Paper Atlas</div>
-            <div className="brand-sub">頂會論文智能庫</div>
-          </div>
-        </Link>
+        <div className="sidebar-head">
+          <Link className="brand" to="/" aria-label="Paper Atlas" title="Paper Atlas" onClick={() => closeMenuOnCurrentPage('/')}>
+            <span className="brand-mark"><Compass size={19} weight="bold" aria-hidden="true" /></span>
+            <span className="brand-name">Paper Atlas</span>
+          </Link>
+          <button type="button" className="icon-btn sidebar-collapse" aria-label={sidebarCollapsed ? '展開側欄' : '收合側欄'}
+            title={sidebarCollapsed ? '展開側欄' : '收合側欄'} aria-expanded={!sidebarCollapsed}
+            aria-controls="sidebar-panel" onClick={() => setSidebarCollapsed(value => !value)}>
+            <SidebarSimple size={19} aria-hidden="true" />
+          </button>
+        </div>
         <button className="nav-toggle" type="button" ref={menuToggle} aria-expanded={menuOpen}
           aria-controls="sidebar-panel" onClick={() => setMenuOpen(!menuOpen)}>
           {menuOpen ? <X size={18} aria-hidden="true" /> : <List size={18} aria-hidden="true" />}導覽
@@ -99,8 +110,8 @@ export default function Layout() {
                 <ul className="nav-list" aria-labelledby={`nav-group-${index}`}>
                   {items.map(({ to, label: itemLabel, icon: I }) => (
                     <li key={to}>
-                      <NavLink to={to} end={to === '/'} className="nav-item" onClick={() => closeMenuOnCurrentPage(to)}>
-                        <I size={18} aria-hidden="true" />{itemLabel}
+                      <NavLink to={to} end={to === '/'} className="nav-item" aria-label={itemLabel} title={itemLabel} onClick={() => closeMenuOnCurrentPage(to)}>
+                        <I size={18} aria-hidden="true" /><span className="nav-item-label">{itemLabel}</span>
                       </NavLink>
                     </li>
                   ))}

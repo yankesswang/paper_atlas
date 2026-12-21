@@ -80,6 +80,18 @@ npm run build        # 產出 dist/（prod 靜態託管；prod 需自行反代 /
 `POST /api/search`、`POST /api/ask`、
 `GET /api/browse` `/api/facets` `/api/stats` `/api/map` `/api/tree` `/api/node`
 `/api/concepts` `/api/concept` `/api/debates` `/api/paper`、`GET /figs/{name}`。
+新聞庫：`GET /api/news`（篩選：`q` `topic` `type` `entity`）、`GET /api/news/{id}`、`POST /api/news/ingest`（只收本機）。
+
+### 新聞庫
+
+AI Digest 每天評分 7 分以上的新聞，一篇一份結構化筆記，存在 MongoDB `news` collection，前端在 `/news`。
+
+- 每篇的欄位：一句話結論 `lead`、帶標籤的重點 `points`（`{label, text}`，例如「結果」「做法」「限制」）、
+  `why`、`background`、`topic`（跟論文庫同一份主題清單，另加「產業與應用」）、`news_type`、`entities`（公司／模型／產品）、重點圖 `figures`。
+- 以正規化後的網址當 key（去掉追蹤參數、`www`、結尾斜線）。同一篇重送只更新內容，並補上收錄日期，保留第一次收錄時間和已有的重點圖。
+- 每次寫入同時產生 Obsidian 筆記：`NEWS_NOTES_DIR/<主題>/<日期> <標題>.md`（預設 `~/Documents/arthurwang_DB/AI Knowledge/新聞庫`）。
+- 資料由 digest 那邊送進來：`arthur_knowledge_assistant/digest/ai/horizon/news_export.py`，
+  每日排程在重點圖步驟之後執行。沒有 `_news.json` 的日子可以用 `--from-md` 從當天 Markdown 補建。
 
 ## 快速上手
 
@@ -198,6 +210,7 @@ python3 archive/maintenance/migrate_to_mongo.py --drop   # 清空重匯
 | NAS 鏡像 | `/volume1/public/ailab_intern/PaperLibrary/` |
 | 深度筆記 | `notes/00_頂會自動筆記/`（repo 內） |
 | 概念 hub | `_MOC/MOC-<概念>.md` + `_tag_registry.json` |
+| 新聞庫 | MongoDB `news`；Markdown 在 `NEWS_NOTES_DIR/<主題>/` |
 
 ---
 
@@ -280,3 +293,21 @@ python3 scripts/akbc/download_arxiv_pdfs.py # ③ arXiv PDF(其餘年份，標�
 第一次提問會先找本機 PDF，再嘗試支援的公開來源。後端使用 Poppler 的 `pdftotext -layout` 依實體頁碼抽取文字，透過 SQLite FTS5 建立全文索引。原檔與索引位於 `.cache/paper-text/`，每篇按需建立。清除此目錄會使已存對話的原文連結失效，需再次提問以重建。每次檢索至多四頁，並搭配筆記內容送往選用的模型。頁碼按 PDF 檢視器從 1 開始計算，可能與頁尾印刷頁碼不同。
 
 回答上方列出本輪提供給模型的原文頁面。點選頁碼可在新分頁開啟 PDF，跳頁取決於瀏覽器是否支援 `#page=`。若未取得可讀文字，畫面會提示僅使用筆記。掃描圖片不進行 OCR，雙欄文字、公式與表格可能抽取不完整，重要數值請對照原文。
+
+### 編輯原始論文筆記
+
+在論文頁工具列或筆記問答面板按「編輯筆記」。編輯器讀取完整的 Markdown 原檔，包含 YAML、圖片與 wiki 連結。可手動編輯、預覽並按 Ctrl/Cmd + S 儲存。問答中的「加入原始筆記」會將問題和回答加入草稿末尾，需另行儲存。
+
+輸入 Agent 指令可先檢視差異，或勾選「本次允許 Agent 直接儲存整份草稿」。直接儲存包含尚未儲存的手動修改，每次執行後自動取消勾選。反白文字可限制修改範圍，送出前請確認選文字數。單次交給模型的文字上限為 24,000 字，超過時請分段。Agent 只讀取本次編輯範圍與指令，不會自行查證論文原文。
+
+原檔由伺服器根據論文編號定位。本機可由 localhost 開啟。遠端需在可信任的 HTTPS 連線輸入伺服器使用者家目錄的 `~/.config/paper-atlas/note-edit.key`，持有金鑰者可修改所有已收錄的論文筆記。請勿分享或提交金鑰。新主機若未建立金鑰，只開放本機編輯。每次儲存會比對原檔版本並備份於 `.backup/note-edits/`。從「版本紀錄」載入後按儲存即可還原。如遇版本衝突，請先複製草稿再重新載入。
+
+## 筆記偏好與改動紀錄
+
+設定頁的「筆記偏好」收錄可編輯的格式規則、啟用狀態、待觀察事項與每次調整原因。偏好儲存在 MongoDB `note_preferences`，以 revision 檢查避免覆蓋其他分頁的修改，保留修改前後快照。初次使用會收錄目前已確認的公式、說明、步驟層級、內容保留與備份偏好。
+
+這些偏好目前是 pipeline 優化的回顧依據，**尚未自動注入生成 prompt**。可匯出 JSON，包含偏好、偏好版本與筆記改動差異；也可從某次筆記修改指令建立偏好草稿，再手動整理及儲存。
+
+此功能啟用後，問答自動修改與編輯器儲存會將成功寫入的紀錄保存在 `.backup/note-edits/<路徑雜湊>/<備份版本>.md.json`，記錄時間、來源、指令、原筆記、前後雜湊、diff 與對應 Markdown 備份。既有的純 Markdown 備份仍保留，但不會被虛構成具有修改指令的歷史。讀寫沿用原有本機／筆記編輯金鑰權限。
+
+API：`GET /api/settings/note-preferences`、`PUT /api/settings/note-preferences`、`GET /api/settings/note-preferences/changes`（offset/limit 分頁）、`GET /api/settings/note-preferences/changes/{id}`。前端讀取用對應的 POST read 路由，讓瀏覽器送出本機權限檢查需要的 Origin。

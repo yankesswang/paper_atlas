@@ -5,11 +5,10 @@ import { Link } from 'react-router-dom'
 import { cancelJob, getConferenceScope, getJob, getNoteModels, listBatchConferences, listBatchInputs, listGccJobs, listJobs, pauseStandaloneBatch, startConferenceBatch, updateNoteBatch } from '../api/client'
 import FacetGroup from '../components/FacetGroup'
 import NoteModelSelect from '../components/NoteModelSelect'
-import { Empty, ErrorState, Spinner, errMsg } from '../components/ui'
+import { Empty, ErrorState, PageHead, Spinner, errMsg } from '../components/ui'
 import { noteProgressLabel } from '../jobProgress'
 import { modelDisplayName } from '../modelName'
 import type { BatchConference, BatchSettings, ConferenceScope, GccJob, Job, StandaloneBatch } from '../types'
-import { AutoCrumbs } from '../components/Crumbs'
 
 const STATUS = {
   queued: { label: '排隊中', style: 'tag-acc' },
@@ -417,17 +416,10 @@ export default function JobsPage() {
 
   return (
     <div className="page">
-      <AutoCrumbs />
-      <header className="page-head head-row">
-        <div>
-          <h1>進度中心</h1>
-          <p>查看深度筆記、論文收錄、主題整合與會議匯入的進度。</p>
-        </div>
-        <button type="button" className="btn btn-ghost" disabled={jobs.isFetching || gcc.isFetching}
+      <PageHead title="進度中心" actions={<button type="button" className="btn btn-ghost" disabled={jobs.isFetching || gcc.isFetching}
           onClick={() => void Promise.all([jobs.refetch(), gcc.refetch(), inputs.refetch(), conferences.refetch()])}>
           <ArrowClockwise size={16} />重新整理
-        </button>
-      </header>
+        </button>}>追蹤背景工作</PageHead>
       {jobs.data && <JobsSection title="進行中" rows={current} empty="目前沒有由 Paper Atlas 進度中心啟動的工作"
         maxSize={maxSize} refresh={refresh} standalone={inputs.data?.standalone}
         refreshStandalone={async () => { await inputs.refetch() }} />}

@@ -13,6 +13,39 @@ import type {
 // 相對路徑，經 Vite dev proxy 轉送到 FastAPI。
 export const api = axios.create({ baseURL: '' })
 
+export interface NotePreferenceRule { id: string; title: string; text: string; enabled: boolean }
+export interface NotePreferenceSnapshot { rules: NotePreferenceRule[]; notes: string }
+export interface NotePreferenceHistory {
+  id: string; revision: number; at: string; reason: string;
+  before: NotePreferenceSnapshot | null; after: NotePreferenceSnapshot
+}
+export interface NotePreferences extends NotePreferenceSnapshot {
+  revision: number; updated: string; pipeline_applied: boolean; history: NotePreferenceHistory[]
+}
+export interface NoteChange {
+  id: string; at: string; source: string; instruction: string; note_name: string;
+  paper?: { conf: string; id: string }; backup_version: string; before_revision: string; after_revision: string; diff?: string
+}
+function noteSettingsHeaders() {
+  try { return { 'X-Note-Edit-Key': sessionStorage.getItem('paperatlas_edit_key') || '' } }
+  catch { return {} }
+}
+export async function getNotePreferences() {
+  // Same-origin POST includes Origin, as required by the existing local-edit permission check.
+  return (await api.post<NotePreferences>('/api/settings/note-preferences/read', {}, { headers: noteSettingsHeaders() })).data
+}
+export async function saveNotePreferences(body: NotePreferenceSnapshot & { revision: number; reason: string }) {
+  return (await api.put<NotePreferences>('/api/settings/note-preferences', body, { headers: noteSettingsHeaders() })).data
+}
+export async function getNoteChanges(offset = 0) {
+  return (await api.post<{ items: NoteChange[]; total: number; offset: number }>('/api/settings/note-preferences/changes', {},
+    { params: { offset, limit: 20 }, headers: noteSettingsHeaders() })).data
+}
+export async function getNoteChange(id: string) {
+  return (await api.post<NoteChange>('/api/settings/note-preferences/changes/' + encodeURIComponent(id), {},
+    { headers: noteSettingsHeaders() })).data
+}
+
 export interface EmbeddingProfile {
   id: string
   label: string
@@ -76,6 +109,7 @@ export interface ChatTurn {
 
 export interface AskOpts {
   note?: { conf: string; id: string }
+  allow_note_edit?: boolean
   confs?: string[]
   types?: string[]
   categories?: string[]
@@ -93,6 +127,7 @@ export type AskStreamEvent =
   | { type: 'delta'; text: string }
   | { type: 'done' }
   | { type: 'error'; text: string }
+  | { type: 'note_saved'; conf: string; id: string; revision: string; backup_version: string }
 
 export async function ask(query: string, opts: AskOpts = {}) {
   const { data } = await api.post<AskResponse>('/api/ask', { query, ...opts })
@@ -107,9 +142,14 @@ export async function askStream(
   chatKey?: string,
 ) {
   const base = (api.defaults.baseURL || '').replace(/\/$/, '')
+  let editKey = ''
+  if (opts.note && opts.allow_note_edit) {
+    try { editKey = sessionStorage.getItem('paperatlas_edit_key') || '' } catch { /* Local editing can work without a key. */ }
+  }
   const resp = await fetch(`${base}/api/ask/stream`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...(chatKey ? { 'X-Chat-Key': chatKey } : {}) },
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...(chatKey ? { 'X-Chat-Key': chatKey } : {}),
+      ...(editKey ? { 'X-Note-Edit-Key': editKey } : {}) },
     body: JSON.stringify({ query, ...opts }),
     signal,
   })
@@ -716,5 +756,31 @@ export async function resolveRepoPaths(repo: string, texts: string[]) {
 
 export async function getRepoFile(repo: string, path: string) {
   const { data } = await api.get<RepoFile>(`${repoUrl(repo)}/file`, { params: { path } })
+  return data
+}
+
+// ── 新聞庫（/api/news）：AI Digest 7 分以上的新聞，一篇一份結構化筆記 ──
+export interface NewsPoint { label: string; text: string }
+export interface NewsFigure { src: string; explain?: string; caption?: string; w?: number; h?: number }
+export interface NewsItem {
+  id: string; url: string; title: string; title_zh: string; title_en: string
+  lead: string; points: NewsPoint[]; why: string; background?: string; community?: string
+  topic: string; news_type: string; entities: string[]; tags: string[]
+  score: number | null; section: string; source: string; source_type: string
+  published: string | null; image: string; full_zh?: string; figures?: NewsFigure[]
+  digest_dates: string[]; first_seen: number; note_path: string
+}
+export interface NewsFacets {
+  topics: Record<string, number>; types: Record<string, number>; entities: { name: string; n: number }[]
+}
+export interface NewsQuery { q?: string; topic?: string; type?: string; entity?: string; limit?: number; offset?: number }
+
+export async function listNews(params: NewsQuery) {
+  const { data } = await api.get<{ total: number; items: NewsItem[]; facets: NewsFacets }>('/api/news', { params })
+  return data
+}
+
+export async function getNews(id: string) {
+  const { data } = await api.get<NewsItem>(`/api/news/${encodeURIComponent(id)}`)
   return data
 }

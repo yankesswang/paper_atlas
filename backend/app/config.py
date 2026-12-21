@@ -46,6 +46,7 @@ class Settings(MongoSettings):
     # ── Repo 解析(/api/repos,DeepWiki MCP)──
     # AI Digest 寫入的 GitHub 筆記資料夾,作為「從既有筆記挑選」的來源
     REPO_NOTES_DIR: str = "~/Documents/arthurwang_DB/AI Knowledge/GitHub"
+    NEWS_NOTES_DIR: str = "~/Documents/arthurwang_DB/AI Knowledge/新聞庫"  # 新聞庫 Markdown（Obsidian）
     # 選填:提高 GitHub API 額度(未設定為每小時 60 次)
     GITHUB_TOKEN: str = ""
     # DeepWiki 沒有索引時的本地備案:clone repo → 挑重要檔案 → 本地 LLM 回答同一套題組

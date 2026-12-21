@@ -110,7 +110,7 @@ export default function HarnessModules({ onOpen }: { onOpen: (target: FileTarget
         <p>{lesson.explanation}</p>
         <dl><dt>輸入</dt><dd>{lesson.input}</dd><dt>輸出</dt><dd>{lesson.output}</dd></dl>
         <button className="btn btn-ghost btn-sm" onClick={() => onOpen({ matches: ['packages/' + lesson.path], line, lineEnd, comments: lesson.comments })}>
-          讀中文註解 · {lesson.path.split('/').pop()} L{line}–{lineEnd} ↗
+          讀中文註解 · {lesson.path.split('/').pop()} L{line}–{lineEnd}
         </button>
         <details><summary>練習　{lesson.question}</summary><p>{lesson.answer}</p></details>
       </article>

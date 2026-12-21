@@ -500,7 +500,6 @@ export default function TopicGraph({ scope = '' }: { scope?: string }) {
               </button>
             </div>
           )}
-          <span className="tgraph-hint">滾輪縮放、拖曳平移 · 單擊放大、雙擊展開 · 點空白或 Esc 縮回</span>
           <div className="tgraph-zoom" role="group" aria-label="縮放">
             <button type="button" onClick={() => zoomBy(1 / 1.4)} disabled={zoomLv <= 0.61} title="縮小" aria-label="縮小"><Minus size={14} /></button>
             <button type="button" className="tgraph-zoom-lv" onClick={resetView} title="回到 100%（重設視角）">{Math.round(zoomLv * 100)}%</button>

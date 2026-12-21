@@ -143,6 +143,21 @@ kbd {
 .brand .brand-mark { width: 34px; height: 34px; flex: none; }
 .brand-name { font-weight: 650; font-size: 16px; letter-spacing: -0.01em; line-height: 1.25; }
 .brand-sub { color: var(--txt-3); font-size: 12px; line-height: 1.45; }
+.sidebar-head { display: flex; align-items: center; gap: 4px; margin-bottom: 12px; }
+.sidebar-head .brand { flex: 1; min-width: 0; margin-bottom: 0; }
+.sidebar-collapse { flex: none; }
+@media (min-width: 901px) {
+  .sidebar-collapsed { --sidebar: 76px; }
+  .sidebar-collapsed .sidebar-head { flex-direction: column; gap: 4px; }
+  .sidebar-collapsed .brand { justify-content: center; padding-inline: 0; }
+  .sidebar-collapsed .brand-name, .sidebar-collapsed .nav-item-label, .sidebar-collapsed .nav-group-label { display: none; }
+  .sidebar-collapsed .nav-item { justify-content: center; padding-inline: 0; }
+  .sidebar-collapsed .theme-switch { grid-template-columns: 1fr; }
+}
+@media (max-width: 900px) {
+  .sidebar-head { display: contents; }
+  .sidebar .sidebar-collapse { display: none; }
+}
 .nav-toggle { display: none; }
 .sidebar-panel { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .nav { display: grid; align-content: start; gap: 10px; overflow-y: auto; overscroll-behavior-y: contain; padding: 4px; }
@@ -248,7 +263,7 @@ kbd {
 /* ── Search ── */
 .ask-hero { max-width: 760px; padding-top: 4vh; }
 .ask-hero h1 { font-size: clamp(26px, 3.2vw, 34px); font-weight: 650; letter-spacing: -0.025em; line-height: 1.2; }
-.ask-hero > p { color: var(--txt-2); margin: 10px 0 24px; max-width: 56ch; }
+.ask-hero h1 { margin-bottom: 24px; }
 .askbox {
   background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-panel);
   box-shadow: var(--shadow); transition: border-color .15s, box-shadow .15s;
@@ -262,29 +277,24 @@ kbd {
 .askbox textarea::placeholder { color: var(--txt-3); }
 .askbox-bar { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; }
 .askbox-bar .hint { font-size: 12px; color: var(--txt-3); margin-left: auto; display: flex; gap: 4px; align-items: center; }
-.seg { display: inline-flex; background: var(--surface-2); border-radius: var(--r-ctl); padding: 3px; }
+.seg {
+  display: inline-flex; width: fit-content; align-items: center; gap: 2px;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 3px;
+}
 .seg button {
-  height: 30px; padding: 0 12px; border-radius: 6px; font-size: 13px; font-weight: 500;
-  color: var(--txt-3); display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 12px; border-radius: 6px; font-size: 13px; font-weight: 500;
+  color: var(--txt-3); background: transparent; border: none;
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  transition: background 0.12s, color 0.12s, box-shadow 0.12s;
 }
 .seg button:hover { color: var(--txt); }
-.seg button[aria-pressed="true"] { background: var(--surface); color: var(--txt); box-shadow: var(--shadow); }
+.seg button[aria-pressed="true"],
+.seg button[aria-selected="true"],
+.seg button[aria-checked="true"],
+.seg button.on { background: var(--surface); color: var(--txt); font-weight: 600; box-shadow: var(--shadow); }
 .askbox-compact { margin-bottom: 24px; }
 .askbox-compact textarea { min-height: 48px; padding: 13px 16px 2px; font-size: 15px; }
 
-.suggest { margin-top: 32px; display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
-.suggest-list { display: flex; flex-direction: column; }
-.suggest-item {
-  display: flex; align-items: center; gap: 10px; padding: 10px 10px; margin: 0 -10px;
-  border-radius: var(--r-ctl); color: var(--txt-2); text-align: left; font-size: 14px;
-}
-.suggest-item:hover { background: var(--hover); color: var(--txt); }
-.suggest-item svg { color: var(--txt-3); flex-shrink: 0; }
-.suggest-item span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.suggest-item .go { opacity: 0; transition: opacity .15s, transform .15s var(--ease); }
-.suggest-item:hover .go { opacity: 1; transform: translateX(2px); }
-.lib-stats { margin-top: 40px; display: flex; gap: 32px; flex-wrap: wrap; color: var(--txt-3); font-size: 13px; }
-.lib-stats b { display: block; color: var(--txt); font-size: 20px; font-weight: 600; font-family: var(--mono); letter-spacing: -0.02em; }
 
 .results { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 32px; align-items: start; }
 .results.only-sources { grid-template-columns: minmax(0, 1fr); }
@@ -300,7 +310,6 @@ kbd {
   .sources { position: static; max-height: none; overflow: visible; }
 }
 @media (max-width: 640px) {
-  .suggest { grid-template-columns: 1fr; gap: 20px; }
   .askbox-bar .hint { display: none; }
   .askbox-bar [type="submit"] { margin-left: auto; }
   .answer { padding: 18px 16px; }
@@ -886,11 +895,35 @@ i.mc-misc { background: var(--txt-3); }
 
 .mynote { padding: 18px 20px 20px; margin-bottom: 32px; display: flex; flex-direction: column; gap: 14px; }
 .mynote-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mynote-head-actions { display: inline-flex; align-items: center; gap: 8px; }
+.mynote-trigger { position: relative; }
+.mynote-trigger.active { background: var(--acc-soft); color: var(--acc); }
+.mynote-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--acc); display: inline-block; }
+.mynote-backdrop {
+  position: fixed; inset: 0; z-index: 80; background: rgba(15, 23, 42, 0.24);
+  display: flex; justify-content: flex-end; animation: mynote-fade 0.14s ease-out;
+}
+.mynote-drawer {
+  width: min(440px, 100vw); height: 100%; background: var(--surface);
+  border-left: 1px solid var(--line); box-shadow: -12px 0 32px rgba(15, 23, 42, 0.12);
+  overflow-y: auto; animation: mynote-slide 0.16s ease-out;
+}
+.mynote-in-drawer {
+  border: none; border-radius: 0; box-shadow: none; margin: 0; padding: 20px 22px 28px;
+  min-height: 100%; background: transparent; gap: 16px;
+}
+.mynote-in-drawer .mynote-head { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.mynote-in-drawer .mynote-row { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.mynote-in-drawer .mynote-editor { flex: 1; }
+.mynote-in-drawer .mynote-text { min-height: 220px; }
+@keyframes mynote-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mynote-slide { from { transform: translateX(24px); opacity: 0.6; } to { transform: translateX(0); opacity: 1; } }
 .paper-main .mynote h2 { margin: 0; }
 .save-state { font-size: 12px; color: var(--txt-3); display: inline-flex; align-items: center; gap: 4px; min-height: 18px; }
 .save-state.saved { color: var(--ok); }
 .save-state.error { color: var(--danger); }
 .mynote-row { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 12px; align-items: center; }
+.mynote-row .seg { justify-self: start; }
 .mynote-label { font-size: 13px; font-weight: 550; color: var(--txt-2); }
 .col-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .col-chip {
@@ -905,13 +938,13 @@ i.mc-misc { background: var(--txt-3); }
 .col-new .input { height: 32px; width: 180px; }
 .col-new .field-err { flex-basis: 100%; }
 .tag-input {
-  display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 40px; padding: 5px 8px;
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 36px; padding: 3px 10px;
   border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--surface);
 }
 .tag-input:focus-within { border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); }
-.tag-input .chip { height: 26px; }
-.tag-input input { flex: 1; min-width: 140px; border: none; outline: none; background: transparent; height: 28px; font-size: 14px; }
-.mynote-editor { display: flex; flex-direction: column; gap: 8px; }
+.tag-input .chip { height: 24px; }
+.tag-input input { flex: 1; min-width: 140px; border: none; outline: none; background: transparent; height: 26px; font-size: 13px; }
+.mynote-editor { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 .mynote-tabs { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .mynote-tabs .helper { font-size: 12px; color: var(--txt-3); }
 .mynote-text { min-height: 160px; font-size: 14px; resize: vertical; overflow: hidden; }
@@ -979,9 +1012,6 @@ i.mc-misc { background: var(--txt-3); }
 .kedge-rel { font-size: 12px; font-weight: 600; }
 .kedge-insight { font-size: 13px; color: var(--txt-2); line-height: 1.55; margin-top: 4px;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
-.seg button { padding: 6px 14px; font-size: 13px; color: var(--txt-2); background: var(--surface); }
-.seg button.on { background: var(--acc-soft); color: var(--acc); font-weight: 600; }
 .chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--txt-2); }
 .klegend { display: inline-flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--txt-2); margin-left: auto; }
 .klegend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
@@ -1352,7 +1382,7 @@ i.mc-misc { background: var(--txt-3); }
   .topics-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .topics-rail { position: static; max-height: none; overflow: visible; }
   .topics-layout.has-sel .topics-rail { display: none; }
-  .topics-layout:not(.has-sel) .topics-main { display: none; }
+  .topics-layout:not(.has-sel):not(.is-landing) .topics-main { display: none; }
   .topics-back { display: inline-flex; }
 }
 
@@ -2350,6 +2380,7 @@ i.mc-misc { background: var(--txt-3); }
 /* 筆記圖片:圖說換行放在圖下方,不再接在圖右邊 */
 .md p > img.md-image-zoom, .md p > img { display: block; margin-inline: auto; }
 .md p > img + em { display: block; text-align: center; margin-top: -.25em; font-size: .92em; color: var(--txt-3); }
+.md p > img + em.figure-caption-split { text-align: left; }
 /* 科普總覽圖卡下方固定的「一圖看懂 …(科普總覽圖卡)」說明不顯示(圖卡本身已有標題) */
 .md p > img[src*="_overview."] + em { display: none; }
 

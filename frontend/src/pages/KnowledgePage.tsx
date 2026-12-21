@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import ReactECharts from 'echarts-for-react'
-import { ArrowLeft, ArrowSquareOut, CaretDown, CaretUp, Graph } from '@phosphor-icons/react'
+import { ArrowLeft, CaretDown, CaretUp, Graph } from '@phosphor-icons/react'
 import {
   getKnowledgeEdges,
   getPaperLinks,
@@ -437,9 +437,8 @@ export default function KnowledgePage() {
       ]} />
 
       <PageHead title="知識網" crumbs={false}>
-        論文之間經原文證據驗證的兩兩洞見（優先列出結論相左、延伸與不同解法），可點任一篇展開 1-hop 單篇脈絡。
         {counts && (
-          <> 目前 {fmt(counts.notes)} 篇筆記、{fmt(counts.all)} 條符合條件的關係、{fmt(counts.topics)} 個主題。</>
+          <>{fmt(counts.notes)} 篇筆記 · {fmt(counts.all)} 條關係 · {fmt(counts.topics)} 個主題</>
         )}
       </PageHead>
 
@@ -642,8 +641,7 @@ export default function KnowledgePage() {
                     <ArrowLeft size={14} /> 返回洞見清單
                   </button>
                   <div className="kfocus-actions">
-                    <button type="button" className="btn btn-primary btn-sm" onClick={() => openInNewTab(paperHref(centerPaper.conf, centerPaper.pid))}>
-                      <ArrowSquareOut size={14} /> {centerPaper.has_note ? '打開筆記' : '打開論文頁'}
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => openInNewTab(paperHref(centerPaper.conf, centerPaper.pid))}> {centerPaper.has_note ? '打開筆記' : '打開論文頁'}
                     </button>
                   </div>
                 </div>

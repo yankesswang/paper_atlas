@@ -394,9 +394,7 @@ export default function ConceptsPage() {
     <div className="page">
       {/* 完整路徑:研究脈絡 › 概念整合 ›(更廣的概念)› 目前概念 */}
       <Crumbs items={crumbs} />
-      <PageHead title="概念整合" crumbs={false}>
-        從論文中整理出的關鍵概念：每個概念用白話說明它是什麼、怎麼運作、有哪些論文證據，以及和其他概念的關係。
-      </PageHead>
+      <PageHead title="概念整合" crumbs={false}>梳理概念與論文證據</PageHead>
 
       <div className="toolbar">
         <div className="seg" role="tablist">

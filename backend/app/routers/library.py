@@ -64,8 +64,10 @@ def _public(doc: dict, store: Store) -> dict:
     return {
         "key": doc["key"], "conf": doc["conf"], "id": doc["id"],
         "title": m.get("title") or doc.get("title", ""),
+        "title_zh": m.get("title_zh", ""),
         "venue": m.get("venue") or doc.get("venue", ""),
         "type": m.get("type", ""), "topic": m.get("topic", ""),
+        "category": m.get("category", ""), "subcategory": m.get("subcategory", ""),
         "insight": m.get("insight", ""),
         "llm_related": m.get("llm_related", ""), "has_note": bool(m.get("note_path")),
         "missing": i is None,
@@ -187,6 +189,20 @@ def _check_name(cols_c, user: str, name: str, skip: str | None = None) -> str:
     if cols_c.find_one(q):
         raise HTTPException(409, f"已經有叫「{name}」的分類了。")
     return name
+
+
+def ensure_collection(user: str, name: str) -> str:
+    """依名稱取得或建立使用者的收藏分類（不分大小寫），回傳分類 _id。"""
+    _, cols_c = _cols()
+    clean = re.sub(r"\s+", " ", name).strip()[:40]
+    if not clean:
+        raise ValueError("分類名稱不能是空白。")
+    existing = cols_c.find_one({"user": user, "name": {"$regex": f"^{re.escape(clean)}$", "$options": "i"}}, {"_id": 1})
+    if existing:
+        return existing["_id"]
+    doc = {"_id": uuid.uuid4().hex[:12], "user": user, "name": clean, "created": now()}
+    cols_c.insert_one(doc)
+    return doc["_id"]
 
 
 @router.post("/collections")

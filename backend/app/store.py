@@ -478,7 +478,7 @@ class Store:
             p = resolve_note(m["note_path"])
             try:
                 if p is not None:
-                    m["note_md"] = p.read_text()[:80000]
+                    m["note_md"] = p.read_text(encoding="utf-8")
                     m["note_figs"] = _unused_figs(p, m["note_md"], conf, pid)
             except Exception:  # noqa: BLE001
                 pass

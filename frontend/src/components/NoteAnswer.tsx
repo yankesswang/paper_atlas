@@ -10,12 +10,6 @@ export default function NoteAnswer({ turn }: { turn: Turn }) {
       ? `[原文 p.${+page}](${url(+page)})`
       : '（頁碼未核對）')
   return <>
-    {pdf !== undefined && <div className="note-evidence">
-      {pdf ? <>筆記＋原文
-        {pdf.pages.map(n => <a key={n} href={url(n)} target="_blank" rel="noreferrer"
-          aria-label={`開啟 PDF 第 ${n} 頁`}>p.{n}</a>)}
-      </> : '僅使用筆記 · 未取得可讀的 PDF 原文'}
-    </div>}
     {text && <MarkdownMath src={text} safe />}
   </>
 }

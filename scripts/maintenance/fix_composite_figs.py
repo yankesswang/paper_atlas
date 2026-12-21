@@ -81,12 +81,11 @@ def img_url(src: str, ver_id: str, base_id: str) -> str:
 def composites(h: str) -> list[tuple[str, str]]:
     """[(第一張 img 的 src, 圖號)]:含 2 張以上 <img> 的 figure。"""
     out = []
-    for block in re.findall(r"<figure[^>]*>(.*?)</figure>", h, re.S):
-        imgs = re.findall(r'<img[^>]+src="([^"]+)"', block)
+    for figure in pn.html_figures(h):
+        imgs = figure["images"]
         if len(imgs) < 2 or imgs[0].startswith("data:"):
             continue
-        cap = re.search(r"<figcaption[^>]*>(.*?)</figcaption>", block, re.S)
-        n = NUM_RE.search(re.sub(r"<[^>]+>", " ", cap.group(1))) if cap else None
+        n = NUM_RE.search(figure["caption"])
         out.append((imgs[0], n.group(1) if n else ""))
     return out
 

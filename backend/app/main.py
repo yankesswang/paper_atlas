@@ -16,7 +16,7 @@ from .config import settings
 from .db import ensure_indexes, get_db
 from .llm import build_provider
 from .jobs import REPO, JobRunner
-from .routers import browse, calendar, conversations, graph, knowledge, library, papers, recommend, repos, search, settings as settings_router, venues, x_articles
+from .routers import browse, calendar, conversations, graph, knowledge, library, news, note_edit, papers, recommend, repos, search, settings as settings_router, venues, x_articles
 from .runner_lock import runner_lock
 from .store import Store
 
@@ -53,6 +53,7 @@ app.include_router(conversations.router)
 app.include_router(browse.router)
 app.include_router(graph.router)
 app.include_router(papers.router)
+app.include_router(note_edit.router)
 app.include_router(papers.fig_router)
 app.include_router(venues.router)
 app.include_router(calendar.router)
@@ -61,6 +62,7 @@ app.include_router(recommend.router)
 app.include_router(knowledge.router)
 app.include_router(x_articles.router)
 app.include_router(repos.router)
+app.include_router(news.router)
 app.include_router(settings_router.router)
 
 

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowSquareOut, CaretDown } from '@phosphor-icons/react'
+import { CaretDown } from '@phosphor-icons/react'
 import { getTopic, topicHref } from '../api/client'
 import ObsidianNote from './ObsidianNote'
 import { splitSections } from './TopicDigest'
@@ -152,7 +152,7 @@ export default function TopicNoteInline({ id, summary }: { id: string; summary?:
         </>
       )}
 
-      <Link className="tnote-full" to={topicHref(id)}>完整筆記頁（依方法、依發現）<ArrowSquareOut size={13} /></Link>
+      <Link className="tnote-full" to={topicHref(id)}>完整筆記頁（依方法、依發現） </Link>
     </div>
   )
 }

@@ -97,7 +97,7 @@ export default function HarnessReplay({ lessons, onOpen, inspect }: {
           <div className={returning ? 'hm-return':''}><b>{f.edge===12 ? '紀錄狀態' : f.preview ? '回傳預覽' : '回傳結果'}</b><pre>{f.returned}</pre></div>
         </div>
         {run.id === 0 ? <>
-        <button className="hm-source" onClick={open}>查閱快照 L{snapshotLine}{snapshotLine!==snapshotEnd && '–'+snapshotEnd} ↗</button>
+        <button className="hm-source" onClick={open}>查閱快照 L{snapshotLine}{snapshotLine!==snapshotEnd && '–'+snapshotEnd}</button>
         <small>取自 Web 測試快照，聚焦改標題。工具參數與結果取自紀錄，函式呼叫與歷史為簡化示意，省略並行工作與重複組裝。</small>
         </> : <small>本次回放來自瀏覽器執行的 Python 教學程式。</small>}
       </figcaption>

@@ -118,3 +118,51 @@ def test_insert_figs_prefers_figure_section_in_legacy_template():
     out = paper_notes.insert_figs(body, [{"fname": "a.png", "caption": ""}])
     assert "# 六、關鍵圖表解讀\n\n![[a.png]]\nk" in out
     assert out.index("![[a.png]]") > out.index("四、實驗結果")
+
+
+def test_nested_html_subfigures_keep_parent_caption(monkeypatch):
+    html = b"""<figure id="F1">
+      <figure><img src="a.png"><figcaption>(a) OT</figcaption></figure>
+      <figure><img src="b.png"><figcaption>(b) FM</figcaption></figure>
+      <figcaption>Figure 1: Comparison of OT and FM.</figcaption>
+    </figure>"""
+    parsed = paper_notes.html_figures(html.decode())
+    assert len(parsed) == 1
+    assert parsed[0]["images"] == ["a.png", "b.png"]
+    assert parsed[0]["caption"] == "Figure 1: Comparison of OT and FM."
+    monkeypatch.setattr(paper_notes, "_figures_from_pdf", lambda *_: [
+        {"caption": "Figure 1: Comparison of OT and FM.", "data": b"full-comparison"}])
+    figs = paper_notes.fetch_figures("2601.00001", fetch=lambda *_args, **_kwargs: html)
+    assert len(figs) == 1
+    assert figs[0]["data"] == b"full-comparison"
+    assert figs[0]["caption"].startswith("Figure 1:")
+    # An unavailable full figure must not silently become a single misleading panel.
+    assert paper_notes.fetch_figures("2601.00001", fetch=lambda *_args, **_kwargs: html,
+                                    pdf_fallback=False) == []
+
+
+def test_pdf_labels_bridge_gap_and_preserve_original_number():
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=842)
+    for i in range(35):
+        page.draw_line((80, 150 + i * 4), (480 - i % 4 * 30, 150 + i * 4), color=(0.2, 0.4, 0.8), width=2)
+    page.insert_text((140, 304), "(a) First panel       (b) Second panel", fontsize=9)
+    page.insert_text((72, 327), "Figure 7: Shared caption below panel labels.", fontsize=9)
+    figs = paper_notes._crop_figures_by_caption(doc.tobytes(), "test", 8)
+    assert len(figs) == 1
+    assert figs[0]["fname"] == "test_fig07.png"
+    assert figs[0]["caption"].startswith("Figure 7:")
+    assert fitz.Pixmap(figs[0]["data"]).height > 300
+
+
+def test_html_download_failure_does_not_renumber_later_figure(monkeypatch):
+    monkeypatch.setattr(paper_notes.time, "sleep", lambda _: None)
+    html = b"""<figure><img src="missing.png"><figcaption>Figure 1: Missing</figcaption></figure>
+    <figure><img src="ok.png"><figcaption>Figure 3: Available</figcaption></figure>"""
+    def fetch(url, **kwargs):
+        if url.endswith("missing.png"):
+            raise _http_error(404)
+        return b"x" * 5000 if url.endswith("ok.png") else html
+    figs = paper_notes.fetch_figures("2601.00001", fetch=fetch, pdf_fallback=False)
+    assert len(figs) == 1
+    assert figs[0]["fname"] == "arxiv_2601_00001_fig03.png"

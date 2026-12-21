@@ -1,0 +1,98 @@
+/* 新聞庫 */
+.news-side { display: flex; flex-direction: column; gap: 2px; }
+.news-side .input-icon { margin-bottom: 10px; }
+.news-side-label { margin: 14px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .04em; color: var(--txt-3); }
+.news-opt {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px;
+  border-radius: 6px; font-size: 13.5px; color: var(--txt-2); text-align: left;
+}
+.news-opt:hover { background: var(--hover); color: var(--txt); }
+.news-opt[aria-pressed="true"] { background: var(--acc-soft); color: var(--acc); font-weight: 600; }
+.news-opt .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.news-opt .cnt { font-family: var(--mono); font-size: 12px; color: var(--txt-3); }
+.news-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.news-chips .news-opt {
+  width: auto; min-height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12.5px;
+}
+.news-chips .news-opt[aria-pressed="true"] { border-color: var(--acc-line); }
+
+.news-main { min-width: 0; }
+.news-active { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.news-active > span { padding: 2px 10px; border-radius: 999px; background: var(--acc-soft); color: var(--acc); font-size: 13px; }
+.news-count { margin-bottom: 8px; font-size: 13px; color: var(--txt-3); }
+
+.news-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.news-card {
+  display: block; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r-panel);
+  background: var(--surface); transition: border-color .15s, background .15s;
+}
+.news-card:hover { border-color: var(--line-strong); background: var(--hover); }
+.news-card h3 { margin: 6px 0 0; font-size: 16.5px; font-weight: 650; line-height: 1.45; color: var(--txt); text-wrap: pretty; }
+.news-card:hover h3 { color: var(--acc); }
+.news-card-lead { margin-top: 6px; max-width: 80ch; font-size: 14px; line-height: 1.7; color: var(--txt-2); }
+
+.news-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12.5px; color: var(--txt-3); }
+.news-score { padding: 0 6px; border-radius: 5px; background: var(--acc-soft); color: var(--acc); font-weight: 700; }
+.news-type { padding: 0 6px; border-radius: 5px; background: var(--surface-2); color: var(--txt-2); font-weight: 600; }
+.news-card-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.news-card-tags > * { padding: 1px 8px; border-radius: 999px; background: var(--surface-2); font-size: 12px; color: var(--txt-2); }
+.news-card-tags > .news-topic { background: var(--acc-soft); color: var(--acc); }
+.news-card-tags > a:hover { color: var(--acc); }
+.news-pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 18px; font-size: 13px; color: var(--txt-3); }
+
+/* 單篇 */
+.news-detail { max-width: 78ch; }
+.news-back { display: inline-block; margin-bottom: 14px; font-size: 13px; color: var(--txt-3); }
+.news-back:hover { color: var(--acc); }
+.news-detail h1 { margin-top: 8px; font-size: clamp(22px, 2.4vw, 28px); font-weight: 680; line-height: 1.35; letter-spacing: -0.015em; text-wrap: pretty; }
+.news-en { margin-top: 6px; font-size: 14px; color: var(--txt-3); }
+.news-lead {
+  margin: 22px 0 0; padding: 4px 0 4px 14px; border-left: 3px solid var(--acc);
+  font-size: 17.5px; font-weight: 600; line-height: 1.65; color: var(--txt);
+}
+.news-detail section { margin-top: 26px; }
+.news-detail h2 { margin-bottom: 10px; font-size: 14px; font-weight: 650; color: var(--txt-3); letter-spacing: .03em; }
+.news-detail section > p { font-size: 15.5px; line-height: 1.8; color: var(--txt-2); }
+/* 背景：結論後面、預設收合；收合時露出第一句開頭 */
+.news-bg { margin-top: 14px; font-size: 14.5px; line-height: 1.75; color: var(--txt-3); }
+.news-bg summary { display: flex; align-items: baseline; cursor: pointer; list-style: none; }
+.news-bg summary::-webkit-details-marker { display: none; }
+.news-bg summary > span {
+  flex: none; margin-right: 8px; padding: 0 8px; border-radius: 5px; background: var(--surface-2);
+  color: var(--txt-2); font-size: 11.5px; font-weight: 700; line-height: 1.75;
+}
+.news-bg summary em { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-style: normal; }
+.news-bg summary:hover em { color: var(--txt-2); }
+.news-bg[open] summary em { visibility: hidden; }
+.news-bg summary::after { content: '展開 ▾'; flex: none; margin-left: 10px; font-size: 12.5px; font-weight: 600; color: var(--acc); }
+.news-bg[open] summary::after { content: '收合 ▴'; }
+.news-bg > p { margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--line-strong); }
+.news-detail strong { color: var(--txt); font-weight: 700; }
+
+.news-points { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.news-points li { font-size: 15.5px; line-height: 1.75; color: var(--txt-2); }
+.news-points li.has-label { display: grid; grid-template-columns: 3.8em minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.news-label {
+  justify-self: start; padding: 0 7px; border-radius: 5px; background: var(--acc-soft); color: var(--acc);
+  font-size: 12px; font-weight: 700; line-height: 1.9; white-space: nowrap;
+}
+
+.news-figs { display: grid; gap: 18px; }
+.news-fig { margin: 0; }
+.news-fig img { display: block; max-width: 100%; max-height: 440px; margin: 0 auto; border: 1px solid var(--line); border-radius: var(--r-ctl); background: #fff; }
+.news-fig figcaption { margin-top: 10px; font-size: 14px; line-height: 1.65; color: var(--txt-2); }
+.news-fig dl { display: grid; gap: 6px; margin: 0; }
+.news-fig dl > div { display: grid; grid-template-columns: 3.2em minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.news-fig dt { padding: 1px 0; border-radius: 5px; background: var(--surface-2); color: var(--txt-3); font-size: 11.5px; font-weight: 700; text-align: center; }
+.news-fig dd { margin: 0; }
+
+.news-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 30px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--txt-3); }
+.news-full { margin-top: 16px; }
+.news-full summary { cursor: pointer; font-size: 13.5px; font-weight: 600; color: var(--txt-2); }
+.news-full > div { margin-top: 10px; font-size: 14px; line-height: 1.8; color: var(--txt-2); }
+.news-full p + p { margin-top: .6em; }
+
+@media (max-width: 900px) {
+  .news-page.split { grid-template-columns: minmax(0, 1fr); }
+  .news-side { position: static; max-height: none; }
+}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefOb
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowClockwise, ArrowSquareOut, GithubLogo, Info, MagnifyingGlass, Star, Trash, WarningCircle,
+  ArrowClockwise, GithubLogo, Info, MagnifyingGlass, Star, Trash, WarningCircle,
 } from '@phosphor-icons/react'
 import {
   analyzeRepo, generateRepoLesson, deleteRepo, getRepo, getRepoCandidates, listRepos, resolveRepoPaths,
@@ -134,8 +134,8 @@ function MetaLine({ d }: { d: RepoDoc }) {
   return (
     <div className="repo-meta">
       {parts}
-      <a href={`https://github.com/${d.repo}`} target="_blank" rel="noreferrer">GitHub <ArrowSquareOut size={12} /></a>
-      <a href={`https://deepwiki.com/${d.repo}`} target="_blank" rel="noreferrer">DeepWiki <ArrowSquareOut size={12} /></a>
+      <a href={`https://github.com/${d.repo}`} target="_blank" rel="noreferrer">GitHub </a>
+      <a href={`https://deepwiki.com/${d.repo}`} target="_blank" rel="noreferrer">DeepWiki </a>
     </div>
   )
 }
@@ -149,8 +149,7 @@ function Section({ s }: { s: RepoSection }) {
         : <MarkdownMath src={tidy(s.md)} />}
       {s.source_url && (
         <a className="repo-src" href={s.source_url} target="_blank" rel="noreferrer">
-          在 DeepWiki 查看這段的引用來源 <ArrowSquareOut size={12} />
-        </a>
+          在 DeepWiki 查看這段的引用來源 </a>
       )}
     </section>
   )
@@ -177,7 +176,7 @@ function LocalBanner({ engine, repo, sections }: { engine: RepoEngine; repo: str
           </p>
         )}
         <p>
-          <a href={`https://deepwiki.com/${repo}`} target="_blank" rel="noreferrer">到 DeepWiki 建立索引 <ArrowSquareOut size={12} /></a>
+          <a href={`https://deepwiki.com/${repo}`} target="_blank" rel="noreferrer">到 DeepWiki 建立索引 </a>
           <span>，完成後按「重新解析」就會改用 DeepWiki。</span>
         </p>
         {files.length > 0 && (
@@ -427,9 +426,7 @@ export default function ReposPage() {
       <main className="repo-main">
         {repo ? <><AutoCrumbs /><Detail key={repo.toLowerCase()} repo={repo} /></> : (
           <>
-            <PageHead title="Repo 解析">
-              先用白話說明這個 repo 是什麼，再用比喻與實際資料講它的核心運作方式、拿一個真實任務走一遍、整理厲害之處與可借鏡的做法（附 Python 範例）；最後依原始碼拆解模組、執行流程與關鍵檔案。
-            </PageHead>
+            <PageHead title="Repo 解析">理解程式庫的運作</PageHead>
             <Empty icon={<MagnifyingGlass size={22} />} title="從左邊輸入 GitHub repo，或挑一個既有筆記中的 repo">
               解析完成後會自動產生核心模組導讀、資料流動畫及可修改執行的 Python 範例。
             </Empty>

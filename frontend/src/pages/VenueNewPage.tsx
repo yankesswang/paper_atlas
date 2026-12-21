@@ -117,9 +117,7 @@ export default function VenueNewPage() {
   return (
     <div className="page-narrow">
       <button className="back" onClick={() => nav('/venues')}><ArrowLeft size={16} />會議管理</button>
-      <PageHead title="新增會議">
-        指定論文來源，確認抓得到之後開始匯入。匯入在背景進行，可以離開這個頁面。
-      </PageHead>
+      <PageHead title="新增會議">選擇來源並匯入</PageHead>
 
       <form className="vform" onSubmit={submit} noValidate>
         <fieldset className="panel vsec">

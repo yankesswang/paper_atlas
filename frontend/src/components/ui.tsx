@@ -78,13 +78,16 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
 
 /** 頁首;預設在標題上方自動顯示完整路徑(分組 › 頁面 › 子頁)。
  *  crumbs 傳陣列 = 額外子頁層級;傳 false = 頁面自己畫麵包屑 */
-export function PageHead({ title, children, crumbs }: { title: string; children?: ReactNode; crumbs?: CrumbItem[] | false }) {
+export function PageHead({ title, children, crumbs, actions }: { title: string; children?: ReactNode; crumbs?: CrumbItem[] | false; actions?: ReactNode }) {
   return (
     <>
     {crumbs !== false && <AutoCrumbs extra={crumbs || undefined} />}
-    <header className="page-head">
-      <h1>{title}</h1>
-      {children && <p>{children}</p>}
+    <header className={`page-head${actions ? ' head-row' : ''}`}>
+      <div>
+        <h1>{title}</h1>
+        {children && <p>{children}</p>}
+      </div>
+      {actions}
     </header>
     </>
   )

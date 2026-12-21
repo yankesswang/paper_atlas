@@ -451,10 +451,13 @@ class JobRunner:
             # 統一大類(規則 + tag + embedding kNN,全庫重算約 2 秒)
             self._cmd(["-m", "tagging.categorize", "--write"], emit)
         elif step == "reload":
+            from .routers.settings import apply_saved_embedding
             from .store import Store
             old = self.app.state.store
             emit("重新載入論文與向量…")
-            self.app.state.store = Store(old.llm)
+            new_store = Store(old.llm)
+            apply_saved_embedding(new_store)
+            self.app.state.store = new_store
             n = sum(1 for m in self.app.state.store.meta if m["conf"] == key)
             emit(f"完成：{entry['label']} 共 {n} 篇已上線")
 
@@ -531,33 +534,54 @@ class JobRunner:
         paper = doc["paper"]
         record = self._run_deep_note(doc["_id"], paper, doc["models"], emit)
         store = self.app.state.store
-        store.meta[store.by_key[paper]].update(note_path=record["note_path"], note_version=record["note_version"])
+        store.meta[store.by_key[paper]].update(
+            {k: record[k] for k in ("note_path", "note_version", "topic", "code_url") if k in record}
+        )
 
     def _run_deep_note(self, job_id: str, paper: str, models: dict, emit: Callable[[str], None],
                        compose_model: str = "", extract_model: str = "") -> dict:
-        chat_api = f"{settings.GCC_URL.rstrip('/')}/v1"
-        args = ["-m", "pipelines.notes.paper_notes_v2", f"--ids={paper}", f"--vlm-api={chat_api}",
-                f"--vlm-model={models['vision']}"]
-        if compose_model:
-            args.append(f"--compose-model={compose_model}")
-        if extract_model:
-            args.append(f"--extract-model={extract_model}")
-        self._note_cmd(job_id, args, emit, env={
-            "TAG_CHAT_API": chat_api,
-            "TAG_CHAT_MODEL": models["chat"],
-            "TAG_GCC_SOURCE": "paper-atlas-notes",
-            "TAG_CHAT_API_TOKEN": settings.GCC_API_TOKEN,
-            "TAG_REASONING_EFFORT": settings.REASONING_EFFORT or "off",
-            "NOTE_VLM_API_TOKEN": settings.GCC_API_TOKEN,
-        })
-        record = get_db().papers.find_one({"_id": paper}, {"note_path": 1, "note_version": 1, "topic": 1})
-        if not record or not record.get("note_path") or record.get("note_version") != "v2":
+        doc = get_db().papers.find_one({"_id": paper}, {"emb": 0})
+        if not doc:
+            raise RuntimeError(f"找不到論文 {paper}。")
+        gcc = settings.GCC_URL.rstrip("/")
+        api = f"{gcc}/v1"
+        chat_model = compose_model or models["chat"]
+        prefix = note_progress.BATCH_PROGRESS_PREFIX
+
+        def on_line(line: str) -> None:
+            if not line.startswith(prefix):
+                emit(line)
+
+        with tempfile.TemporaryDirectory(prefix="paper-atlas-single-") as directory:
+            source = Path(directory) / "papers.json"
+            source.write_text(json.dumps([{
+                "conf": doc["conf"], "id": doc["id"], "title": doc.get("title") or "",
+                "type": doc.get("type") or "", "authors": doc.get("authors") or "",
+                "pdf_url": doc.get("pdf_url") or "", "url": doc.get("url") or "",
+                "topic": doc.get("topic") or "", "venue": doc.get("venue") or doc["conf"],
+            }], ensure_ascii=False), encoding="utf-8")
+            self._cmd([
+                "-m", "pipelines.notes.paper_notes", "--batch-papers", str(source),
+                "--api", api, "--model", chat_model,
+                "--vlm-api", api, "--vlm-model", models["vision"],
+                "--reasoning-effort", settings.REASONING_EFFORT or "off",
+                "--gcc-url", gcc, "--workers", "1", "--rewrite-old-format",
+            ], on_line, env={
+                "TAG_CHAT_API": api,
+                "TAG_CHAT_MODEL": chat_model,
+                "TAG_GCC_SOURCE": "paper-atlas-notes",
+                "TAG_CHAT_API_TOKEN": settings.GCC_API_TOKEN,
+                "TAG_REASONING_EFFORT": settings.REASONING_EFFORT or "off",
+                "NOTE_VLM_API_TOKEN": settings.GCC_API_TOKEN,
+            })
+        record = get_db().papers.find_one({"_id": paper}, {"note_path": 1, "note_version": 1, "topic": 1, "code_url": 1})
+        if not record or not record.get("note_path"):
             raise RuntimeError("找不到生成完成的深度筆記。")
         return record
 
     def _import_paper(self, doc: dict, emit: Callable[[str], None]) -> None:
-        from .paper_import import has_deep_note, parse_source, register_paper
-        from .routers.library import ItemIn, save_item
+        from .paper_import import CONF as IMPORT_CONF, has_deep_note, parse_source, register_paper
+        from .routers.library import ItemIn, ensure_collection, save_item
         from .store import Store
 
         def checkpoint() -> None:
@@ -577,14 +601,52 @@ class JobRunner:
             record.update(note)
         else:
             emit("沿用已收錄的論文筆記。")
+        checkpoint()
+        # 補齊與會議匯入一致的標籤、大類與中文標題（非關鍵步驟失敗不阻斷收錄）
+        for label, cmd in (
+            ("回填技術標籤", ["-m", "tagging.backfill_tech_tags", "--conf", IMPORT_CONF]),
+            ("自動歸類大類與子類", ["-m", "tagging.categorize", "--write"]),
+            ("生成中文標題", [
+                "-m", "tagging.title_zh", "--conf", IMPORT_CONF,
+                "--api", (settings.EMB_API_BASE or "http://10.8.22.92:1234/v1").rstrip("/"),
+                "--model", "unsloth/qwen3.5-4b",
+            ]),
+        ):
+            try:
+                emit(f"{label}…")
+                self._cmd(cmd, emit)
+            except Exception as exc:  # noqa: BLE001
+                emit(f"警告：{label}失敗（{exc}），略過繼續。")
+        fresh = get_db().papers.find_one(
+            {"_id": paper},
+            {"note_path": 1, "note_version": 1, "topic": 1, "category": 1,
+             "subcategory": 1, "tech_tags": 1, "title_zh": 1, "llm_related": 1, "code_url": 1},
+        )
+        if fresh:
+            record.update({k: v for k, v in fresh.items() if k != "_id"})
         idx = store.by_key.get(paper)
         if idx is None:
+            from .routers.settings import apply_saved_embedding
             store = Store(store.llm)
+            apply_saved_embedding(store)
             self.app.state.store = store
         else:
-            store.meta[idx].update({k: record[k] for k in ("note_path", "note_version", "topic") if k in record})
+            store.meta[idx].update({
+                k: record[k] for k in (
+                    "note_path", "note_version", "topic", "category",
+                    "subcategory", "tech_tags", "title_zh", "llm_related", "code_url",
+                ) if k in record
+            })
         conf, pid = record["conf"], record["id"]
-        save_item(ItemIn(), conf, pid, doc["import_user"], store)
+        collections = None
+        if record.get("category"):
+            col_id = ensure_collection(doc["import_user"], record["category"])
+            existing_item = get_db().library_items.find_one(
+                {"_id": f"{doc['import_user']}|{conf}:{pid}"}, {"collections": 1}
+            )
+            prev_cols = list((existing_item or {}).get("collections") or [])
+            collections = list(dict.fromkeys([*prev_cols, col_id]))
+        save_item(ItemIn(collections=collections), conf, pid, doc["import_user"], store)
         emit(f"筆記已儲存至 {record['note_path']}")
         self.col.update_one({"_id": doc["_id"]}, {"$set": {"result_paper": {
             "conf": conf, "id": pid, "title": record["title"], "note_path": record["note_path"],
