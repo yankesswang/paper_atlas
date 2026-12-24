@@ -13,6 +13,7 @@ from .deps import library_owner
 
 DATA = Path(os.getenv("AI_DIGEST_DATA", Path.home() / "Project/arthur_knowledge_assistant/digest/ai/horizon/data"))
 ROOT = Path(os.getenv("AI_DIGEST_VAULT", Path.home() / "Documents/arthurwang_DB/AI Knowledge"))
+MIRROR = Path(os.getenv("AI_DIGEST_MIRROR", Path.home() / ".local/share/paper_atlas/digest"))
 LABELS = {"article": "文章", "github": "GitHub", "model": "模型", "paper": "論文"}
 log = logging.getLogger(__name__)
 
@@ -76,16 +77,28 @@ async def watch(store):
 
 def original(url):
     import hashlib
-    path = DATA / 'note_sources' / (hashlib.sha1(url.encode()).hexdigest() + '.json')
-    try:
-        data = json.loads(path.read_text(encoding='utf-8'))
-        return data if data.get('url') == url else {}
-    except (OSError, ValueError):
-        return {}
+    filename = hashlib.sha1(url.encode()).hexdigest() + '.json'
+    for base in (DATA, MIRROR):
+        try:
+            data = json.loads((base / "note_sources" / filename).read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("url") == url:
+                return data
+        except (OSError, ValueError):
+            continue
+    return {}
+
+
+def asset(base, folder, name):
+    root = (base / folder).resolve()
+    path = (root / name).resolve()
+    if root.is_relative_to(base.resolve()) and path.parent == root and path.is_file():
+        return path
+    return None
 
 
 def digest_day(url):
-    for path in sorted((DATA / 'summaries').glob('*/_all_items.json'), reverse=True):
+    days = [p for base in (DATA, MIRROR) for p in (base / "summaries").glob("*/_all_items.json")]
+    for path in sorted(days, key=lambda p: p.parent.name, reverse=True):
         try:
             text = path.read_text(encoding='utf-8')
             if url in text and any(it.get('url') == url for it in json.loads(text)['items']):

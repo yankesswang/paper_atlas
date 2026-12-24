@@ -61,5 +61,8 @@ if [[ -d "$VAULT_NOTES_DIR" ]]; then
   "$RCLONE" copy "$VAULT_NOTES_DIR" "$REMOTE/vault_notes" "${RCLONE_NOTES_OPTS[@]}" || { echo "[$(date '+%F %T')] WARN: vault notes 同步有錯誤"; notes_failed=1; }
 fi
 
+echo "AI Digest export ($REMOTE/digest)"
+RCLONE="$RCLONE" SYNC_REMOTE="$REMOTE" "$PYTHON" "$SCRIPT_DIR/sync_digest.py" export || notes_failed=1
+
 echo "[$(date '+%F %T')] done"
 exit "${notes_failed:-0}"

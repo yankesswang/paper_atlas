@@ -9,6 +9,7 @@ title / venue 存一份快照，論文日後從庫中移除時收藏仍看得到
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import re
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request as HTTPRequest, urlopen
@@ -130,17 +131,22 @@ def digest_note(key: str, user: str = Depends(library_owner)) -> dict:
 def digest_image(key: str, name: str, user: str = Depends(library_owner)):
     items, _ = _cols()
     doc = items.find_one({"_id": f"{user}|{key}", "saved": True, "digest_note": True})
-    if not doc or not re.fullmatch(r"[^/\\]+\.(?:png|gif|webp|jpe?g|avif|svg)", name, re.I):
+    if not doc or not re.fullmatch(r"[^/\\]+\.(?:png|gif|webp|jpe?g|avif|svg|bmp|pdf)", name, re.I):
         raise HTTPException(404)
     headers = {"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff",
                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"}
     src = digest_library.original(doc['digest_url'])
-    root = (digest_library.DATA / 'note_sources' / 'images').resolve()
-    path = (root / name).resolve()
-    if any(i.get("file") == name for i in src.get("figures", [])) and path.parent == root and path.is_file():
-        return FileResponse(path, headers=headers)
-    if name not in re.findall(r"!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]", doc["digest_body"]):
+    if any(i.get("file") == name for i in src.get("figures", [])):
+        for base in (digest_library.DATA, digest_library.MIRROR):
+            path = digest_library.asset(base, "note_sources/images", name)
+            if path:
+                return FileResponse(path, headers=headers)
+    refs = re.findall(r"!\[\[([^\]|#]+)(?:[#|][^\]]*)?\]\]", doc["digest_body"])
+    if name not in {Path(ref.strip()).name for ref in refs}:
         raise HTTPException(404)
+    path = digest_library.asset(digest_library.MIRROR, "attachments", name)
+    if path:
+        return FileResponse(path, headers=headers)
     try:
         with urlopen("http://127.0.0.1:1700/api/note/asset?" + urlencode({"name": name}), timeout=12) as res:
             mime = res.headers.get_content_type()

@@ -101,11 +101,21 @@ AI Digest 每天評分 7 分以上的新聞，一篇一份結構化筆記，存�
 
 ### AI Digest 生成筆記
 
-生成時將文章正文或 README 保存到 `AI_DIGEST_DATA/note_sources`，以來源網址對應。Atlas 的「原文」顯示抓取的文字，外部連結保留原網站。圖片取自來源快照及筆記引用的 Obsidian 附件。從筆記開啟日報時會定位到最近收錄日的「全部抓取」，將該篇排在第一張。備份時請一併保存來源目錄及 Obsidian 附件。
+生成時將文章正文或 README 保存到 `AI_DIGEST_DATA/note_sources`，以來源網址對應。Atlas 的「原文」顯示抓取的文字，外部連結保留原網站。圖片取自來源快照及筆記引用的 Obsidian 附件。從筆記開啟日報時會定位到最近收錄日的「全部抓取」，將該篇排在第一張。
 
 在「筆記專區」貼上單一公開文章或 GitHub 專案網址，按「生成筆記」。Atlas 透過 `/api/library/digest/import` 將工作交給本機生成服務（127.0.0.1 的 1700 埠），同頁顯示進度及全文連結。arXiv 網址會轉入論文流程。生成期間可在同一分頁重新整理查看進度。
 
 「筆記專區」（`/notes`）管理 AI Digest 的文章、GitHub 和模型筆記。「共享收藏」（`/library`）只列論文，選 AI Digest 論文（`/library?digest=1`）可查看來自 Digest 的論文。兩區共用分類與標籤名稱，各自統計數量。Atlas API 啟動後每 30 秒掃描一次 `AI_DIGEST_DATA`（預設 `~/Project/arthur_knowledge_assistant/digest/ai/horizon/data`）下的 link_notes 和 paper_notes 工作紀錄，只收錄 done。原生 Atlas 論文沿用論文頁，其餘從 `AI_DIGEST_VAULT`（預設 `~/Documents/arthurwang_DB/AI Knowledge`）讀取 Markdown 快照，存入 library_items。來源網址符合已載入的單篇論文時沿用該收藏，並提供原收錄頁連結。標籤、分類、閱讀狀態和個人註記在 Atlas 管理，不回寫 Obsidian。取消收藏後重新掃描不會自動加回。
+
+### 跨機同步 AI Digest
+
+兩端更新 Paper Atlas 後，沿用既有的 `scripts/sync_export.sh` 與 `scripts/sync_import.sh` 排程。匯出端將下列資料增量複製至 `$SYNC_REMOTE/digest`（預設 `gdrive:paper_atlas_sync/digest`），匯入端存到 `AI_DIGEST_MIRROR`（預設 `~/.local/share/paper_atlas/digest`）。若自訂目錄，匯入程式和 Atlas API 要設定相同路徑。兩端使用 rclone copy，不會連帶刪除舊檔。
+
+- `note_sources/` 存放原文快照和來源圖片，`summaries/` 只保留按日期整理的網址索引。
+- `link_notes/` 與 `paper_notes/` 保存各狀態的工作 JSON 和對應日誌，可能包含來源機器的絕對路徑。請限制同步目錄的存取權。匯入端不會重新排程這些工作。
+- `notes/<工作類型>/<工作檔名>.md` 備份已完成的非原生筆記，原生論文沿用原本的論文同步。匯出程式在 `VAULT`（預設為 `AI_DIGEST_VAULT` 的上層）尋找筆記嵌入的圖片與 PDF，存入 `attachments/`。不複製生成服務設定或整個 Obsidian 庫。
+
+遠端的筆記清單與正文沿用 MongoDB 同步。API 優先讀本機原文，找不到時讀同步副本。閱讀已同步的原文與附件不需要啟動生成服務。若要單獨補傳或補抓檔案，可分別在匯出端執行 `python3 scripts/sync_digest.py export`、匯入端執行 `python3 scripts/sync_digest.py import`，兩者都不會改動 MongoDB。首次部署請先匯出再匯入。
 
 ## 快速上手
 

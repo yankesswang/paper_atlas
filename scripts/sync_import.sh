@@ -71,5 +71,8 @@ log "同步專案 notes 與圖片 -> $NOTES_REAL"
 log "同步 Obsidian 論文筆記與圖片 -> $VAULT_NOTES_DIR"
 "$RCLONE" copy "$REMOTE/vault_notes" "$VAULT_NOTES_DIR" "${RCLONE_NOTES_OPTS[@]}" || { log "WARN: vault notes 下載有錯誤"; notes_failed=1; }
 
+echo "AI Digest import ($REMOTE/digest)"
+RCLONE="$RCLONE" SYNC_REMOTE="$REMOTE" "$PYTHON" "$SCRIPT_DIR/sync_digest.py" import || notes_failed=1
+
 log "done"
 exit "${notes_failed:-0}"

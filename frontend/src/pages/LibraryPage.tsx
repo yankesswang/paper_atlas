@@ -54,8 +54,11 @@ function DigestReader({ item, back }: { item: LibraryItem; back: string }) {
   const digestLink = day ? `/digest?day=${day}&story=${source}`
     : catalog ? '/news?view=models&model=' + encodeURIComponent(url.split('/').pop() || '')
     : '/news?view=notes&source=' + source
-  const imageMd = useCallback((md: string) => md.replace(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g, (_, name: string) =>
-    `![筆記圖片](/api/library/digest/image?key=${encodeURIComponent(item.key)}&name=${encodeURIComponent(name)})`), [item.key])
+  const imageMd = useCallback((md: string) => md.replace(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g, (_, ref: string) => {
+    const name = ref.split('#')[0].trim().split('/').pop() || ''
+    const label = /\.pdf$/i.test(name) ? '[PDF 附件]' : '![筆記圖片]'
+    return `${label}(/api/library/digest/image?key=${encodeURIComponent(item.key)}&name=${encodeURIComponent(name)})`
+  }), [item.key])
   const chapters = useMemo(() => data ? noteChapters(data.body) : null, [data])
   const sectioned = !!chapters && !original
   const body = imageMd(data?.body ?? '')
