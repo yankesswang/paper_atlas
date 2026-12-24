@@ -224,7 +224,7 @@ def get_fulltext(p: dict) -> tuple[SourceText, dict, list[dict], str]:
                 pdf_fallback=False,
             )
         if not figs:
-            figs = pn._figs_from_pdf_bytes(pdf, f"import_{source.id}")
+            figs = pn._figs_from_pdf_bytes(pdf, f"import_{source.id}", url=source.pdf)
         ax = {"arxiv_id": source.arxiv_id, "date": p.get("date", "")}
         return SourceText(raw, source=source.pdf), ax, figs, source.page
 
@@ -240,7 +240,8 @@ def get_fulltext(p: dict) -> tuple[SourceText, dict, list[dict], str]:
         raise RuntimeError("no usable fulltext")
     figs = pn.fetch_figures(ax["arxiv_id"]) if ax.get("arxiv_id") else []
     if not figs and pdf:
-        figs = pn._figs_from_pdf_bytes(pdf, f"{p['conf']}_{p['id']}")
+        link = pn.pdf_link({"id": p["id"]}) if got and pdf is got[1] else f"https://arxiv.org/pdf/{ax['arxiv_id'].split('v')[0]}"
+        figs = pn._figs_from_pdf_bytes(pdf, f"{p['conf']}_{p['id']}", url=link)
     url = f"https://arxiv.org/abs/{ax['arxiv_id']}" if ax.get("arxiv_id") else f"https://aclanthology.org/{p['id']}"
     return SourceText(raw, source="anthology_pdf" if got and pdf is got[1] else "arxiv_pdf"), ax, figs, url
 
@@ -795,13 +796,9 @@ def make(pid: str, pool: Pool, vlm: tuple[str, str] | None, folder_override: str
         suffix = hashlib.sha256(pid.encode()).hexdigest()[:12]
         fname = f"{(fname or 'paper')[:48]}-{suffix}"
     note_progress.stage("save")
-    body, figs = pn.official.prepare(body, figs)
+    body, _ = pn.official.prepare(body, figs)
     dest = NOTE_ROOT / folder / f"{fname}.md"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    if figs:
-        (NOTE_ROOT / folder / "figs").mkdir(exist_ok=True)
-        for f in figs:
-            (NOTE_ROOT / folder / "figs" / f["fname"]).write_bytes(f["data"])
     temp = dest.with_suffix(".md.tmp")
     try:
         temp.write_text(body, encoding="utf-8")

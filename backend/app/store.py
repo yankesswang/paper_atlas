@@ -754,13 +754,13 @@ class Store:
             embedded = re.findall(r"!\[\[([^\]|]+)", md)
             cands: list[tuple[str, str]] = []  # (fname, caption)
             remote = {}
-            for match in re.finditer(r"!\[原論文圖 (\d+)\]\((https://arxiv\.org/html/(\d{4}\.\d{4,5}(?:v\d+)?)/[^\s()]+)\)", md):
-                name = f"arxiv_{match[3]}_fig{int(match[1]):02d}"
+            for match in re.finditer(r"!\[原論文圖(?: ([\w.-]+))?\]\((https://arxiv\.org/html/(\d{4}\.\d{4,5}(?:v\d+)?)/[^\s()]+)\)", md):
+                name = f"arxiv_{match[3]}_fig{(match[1] or 'x').zfill(2)}"
                 if name in remote or name in seen_names:
                     continue
                 remote[name] = match[2]
-                cap = re.match(r"\s*\*([^*\n]{4,120})\*", md[match.end():])
-                cands.append((name, cap[1] if cap else f"原論文圖 {match[1]}"))
+                cap = re.match(r"(?:\s*!\[原論文圖[^\]]*\]\([^\s()]+\))*\s*\*([^*\n]{4,120})\*", md[match.end():])  # 多面板:圖說在最後一格後面
+                cands.append((name, cap[1] if cap else f"原論文圖 {match[1] or ''}".strip()))
             for raw_name in embedded:
                 fname = Path(raw_name.strip()).name
                 if not fname.lower().endswith(_FIG_EXT) or fname in seen_names:

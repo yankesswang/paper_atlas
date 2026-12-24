@@ -15,7 +15,7 @@ from pipelines.notes import official, paper_notes as pn
 
 
 def paper_id(md):
-    if official.MARKER in md or not md.startswith("---"):
+    if not md.startswith("---"):
         return None
     m = official.PAPER.search(md.split("\n---", 1)[0])
     return m[1] if m else None
@@ -72,14 +72,16 @@ def run(args):
             if path.is_symlink() or any(x.startswith('.') for x in path.relative_to(root).parts):
                 continue
             md = path.read_text(errors='replace')
-            if official.MARKER in md:
-                stats['already_converted'] += 1
-            elif official.EMBED.search(md):
+            if official.EMBED.search(md):
                 paper = paper_id(md)
                 if paper:
                     todo[paper].append(path)
+                    if official.MARKER in md:
+                        stats['revisit_converted'] += 1
                 else:
                     stats['no_version'] += 1
+            elif official.MARKER in md:
+                stats['already_converted'] += 1
             elif '![[' in md:
                 stats['other_notes_with_embeds'] += 1
     stats['eligible_notes'] = sum(map(len, todo.values()))

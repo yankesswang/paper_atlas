@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom'
 import Crumbs, { SCOPE_LABEL } from '../components/Crumbs'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import ComparePane, { type CompareItem } from '../components/ComparePane'
 import { ArrowLeft, CaretDown, DotsThree, FilePdf, Graph, Lightbulb, NotePencil, TextAlignLeft } from '@phosphor-icons/react'
 import { getAreas, getPaper, getPaperLinks, getTopics, topicHref } from '../api/client'
@@ -9,11 +9,13 @@ import { relLabel, REL_COLOR_IDX, shortTitle } from '../components/knowledge'
 import { useChartTokens } from '../theme'
 import NoteEditor from '../components/NoteEditor'
 import NoteChat from '../components/NoteChat'
+import NotePair from '../components/NotePair'
 import MarkdownMath from '../components/MarkdownMath'
 import ObsidianNote, { splitFrontmatter } from '../components/ObsidianNote'
 import PaperNoteGenerator from '../components/PaperNoteGenerator'
 import { PaperMeta, paperHref } from '../components/PaperCard'
 import { Empty, ErrorState, TextSkeleton } from '../components/ui'
+import { noteVersions } from '../fullNotes'
 import { NotePanel, PaperLibraryActions, useLibraryItem } from '../components/library'
 
 /* 筆記沒引用、但這篇其實有抽出來的圖(v1 筆記常把「六、關鍵圖表解讀」寫成「Fig 1 → 2.1」索引行而沒嵌圖):
@@ -80,6 +82,14 @@ export default function PaperPage() {
   const [sp, setSp] = useSearchParams()
   const linkKey = sp.get('link')
   const meKey = `${conf}:${id}`
+  const versions = noteVersions(conf, id)
+  const noteView = versions.length ? sp.get('note') : null
+  // 左右各放哪一版(?pair=patch-full);有兩種擴充版時預設直接比這兩版
+  const sideKeys = ['original', ...versions.map(v => v.key)]
+  const pairKeys = [0, 1].map(i => sideKeys.find(k => k === sp.get('pair')?.split('-')[i]) ?? sideKeys[sideKeys.length - 2 + i])
+  const noteTexts = useQueries({ queries: versions.map(v => ({
+    queryKey: ['full-note', conf, id, v.key], queryFn: v.load, staleTime: Infinity, enabled: noteView === v.key || (noteView === 'both' && pairKeys.includes(v.key)),
+  })) })
 
   // 對照清單:已驗證關係在前(依後端排序),再接向量相似(去重)
   const items = useMemo<CompareItem[]>(() => {
@@ -108,8 +118,15 @@ export default function PaperPage() {
     return { key: linkKey, conf: c, pid: rest.join(':'), title: linkKey }
   }, [linkKey, items])
 
-  const openLink = (key: string, replace = false) => setSp({ link: key }, { replace })
-  const closeLink = () => setSp({}, { replace: false })
+  // 只改指定的參數,對照與筆記版本才不會互相洗掉
+  const withParam = (name: string, value: string | null) => {
+    const next = new URLSearchParams(sp)
+    if (value === null) next.delete(name)
+    else next.set(name, value)
+    return next
+  }
+  const openLink = (key: string, replace = false) => setSp(withParam('link', key), { replace })
+  const closeLink = () => setSp(withParam('link', null), { replace: false })
   const prefetch = (c: string, pid: string) =>
     qc.prefetchQuery({ queryKey: ['paper', c, pid], queryFn: () => getPaper(c, pid), staleTime: 60_000 })
 
@@ -201,13 +218,38 @@ export default function PaperPage() {
     ]
   }
   const pdfHref = pdfSrc || data.pdf_url
+  // 編輯器改的是原始版,編輯時一律顯示原始版;右欄開著另一篇論文時沒有空間再並排兩個版本
+  const editing = edit?.paper === meKey
+  const shown = editing ? -1 : versions.findIndex(v => v.key === noteView)
+  const showPair = noteView === 'both' && !editing && !current
+  const originalNote = withUnusedFigs(freshFusion(data.note_md ?? '', kEdges.length), data.note_figs)
+  const noteText = (key: string) => key === 'original' ? originalNote : noteTexts[versions.findIndex(v => v.key === key)]?.data
+  const noteLabel = (key: string) => versions.find(v => v.key === key)?.label ?? '原始版'
+  const noteFailed = noteTexts.find(q => q.error)
+  const pairSide = (i: 0 | 1) => ({
+    label: noteLabel(pairKeys[i]), md: noteText(pairKeys[i])!,
+    head: sideKeys.length < 3 ? noteLabel(pairKeys[i]) : (
+      <select aria-label={i ? '右欄版本' : '左欄版本'} value={pairKeys[i]}
+        onChange={e => setSp(withParam('pair', (i ? [pairKeys[0], e.target.value] : [e.target.value, pairKeys[1]]).join('-')), { replace: true })}>
+        {sideKeys.map(k => <option key={k} value={k}>{noteLabel(k)}</option>)}
+      </select>
+    ),
+  })
 
   return (
-    <div className={`paper-layout fade-in${current ? ' compare' : ''}`}>
+    <div className={`paper-layout fade-in${current ? ' compare' : showPair ? ' pair' : ''}`}>
       <article className="paper-main">
         <div className="paper-toolbar">
           {back}
           <div className="paper-actions">
+            {versions.length > 0 && data.note_md && !editing && (
+              <div className="seg" role="group" aria-label="筆記版本">
+                <button type="button" aria-pressed={shown < 0 && !showPair} onClick={() => setSp(withParam('note', null), { replace: true })}>原始版</button>
+                {versions.map((v, i) => <button key={v.key} type="button" aria-pressed={shown === i} onClick={() => setSp(withParam('note', v.key), { replace: true })}>{v.label}</button>)}
+                {!current && <button type="button" className="note-pair-toggle" aria-pressed={showPair}
+                  onClick={() => setSp(withParam('note', 'both'), { replace: true })}>左右對照</button>}
+              </div>
+            )}
             {pdfHref && (
               <a className="btn btn-primary btn-sm" href={pdfHref} target="_blank" rel="noreferrer">
                 <FilePdf size={14} />開啟 PDF
@@ -309,12 +351,17 @@ export default function PaperPage() {
         )}
         {data.note_md ? (
           <section className="paper-note-content">
-            {edit?.paper === meKey && <NoteEditor conf={conf} id={id} title={data.title}
+            {editing && <NoteEditor conf={conf} id={id} title={data.title}
               append={edit.append} initialInstruction={edit.instruction} initialModel={edit.model} close={() => setEdit(null)} />}
             <NoteChat key={meKey} conf={conf} id={id} title={data.title}
               onEdit={append => setEdit({ paper: meKey, append })}
               onRevise={(instruction, model) => setEdit({ paper: meKey, append: '', instruction, model })} />
-            <ObsidianNote src={withUnusedFigs(freshFusion(data.note_md, kEdges.length), data.note_figs)} meta={false} papers={notePapers} />
+            {shown < 0 && !showPair
+              ? <ObsidianNote src={originalNote} meta={false} papers={notePapers} />
+              : noteFailed ? <ErrorState error={noteFailed.error} onRetry={() => noteFailed.refetch()} />
+                : (showPair ? pairKeys : [versions[shown].key]).some(k => noteText(k) === undefined) ? <TextSkeleton lines={8} />
+                  : showPair ? <NotePair papers={notePapers} sides={[pairSide(0), pairSide(1)]} />
+                    : <ObsidianNote src={noteText(versions[shown].key)!} meta={false} papers={notePapers} />}
           </section>
         ) : <PaperNoteGenerator key={meKey} conf={conf} id={id} />}
         {pdfSrc && (
@@ -355,7 +402,7 @@ export default function PaperPage() {
                 <div className="rel-grid">
                   {kEdges.map((e) => (
                     <Link key={`${e.source}>${e.target}`} className="rel-item kedge"
-                      to={{ search: `?link=${encodeURIComponent(e.other.id)}` }}
+                      to={{ search: `?${withParam('link', e.other.id)}` }}
                       onMouseEnter={() => prefetch(e.other.conf, e.other.pid)}>
                       <div className="kedge-head">
                         <span className="kedge-rel" style={{ color: cat[REL_COLOR_IDX[e.relation] ?? 3] }}>
@@ -377,7 +424,7 @@ export default function PaperPage() {
           <div className="rel-grid">
             {relatedShown.map((r) => (
               <Link key={`${r.conf}:${r.id}`} className="rel-item"
-                to={{ search: `?link=${encodeURIComponent(`${r.conf}:${r.id}`)}` }}
+                to={{ search: `?${withParam('link', `${r.conf}:${r.id}`)}` }}
                 onMouseEnter={() => prefetch(r.conf, String(r.id))}>
                 <div className="rel-title">{r.title_zh || r.title}</div>
                 <PaperMeta venue={r.venue} type={r.type} note={r.note} />

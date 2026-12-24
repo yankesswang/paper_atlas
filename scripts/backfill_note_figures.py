@@ -5,7 +5,7 @@
   2. 資料庫紀錄的 PDF(OpenReview / ACL Anthology / NAS)→ 依圖說截圖
   3. 用原文標題查 arXiv → arXiv HTML 圖
 
-圖嵌到「三、實驗證明了什麼」標題下,圖檔寫進筆記同層的 figs/。
+圖以連結放到「三、實驗證明了什麼」標題下,不存圖檔。
 
 用法:
   python scripts/backfill_note_figures.py --dry-run --limit 20
@@ -33,7 +33,7 @@ EMBED = re.compile(r"!\[\[([^\]]+)\]\]")
 
 def real_embeds(text: str) -> list[str]:
     """論文原圖嵌入(排除「一圖看懂」總覽圖卡)。"""
-    return [e for e in EMBED.findall(text) if "_overview." not in e] + [m[2] for m in pn.official.REMOTE.finditer(text)]
+    return [e for e in EMBED.findall(text) if "_overview." not in e] + [m[2] for m in pn.official.REMOTE.finditer(text)] + pn.official.TEXT_LINK.findall(text)
 
 
 def load_records() -> tuple[dict[str, dict], dict[str, dict]]:
@@ -76,7 +76,7 @@ def find_figs(text: str, rec: dict | None, max_figs: int) -> tuple[list[dict], s
         except Exception:  # noqa: BLE001
             got = None
         if got:
-            figs = pn._figs_from_pdf_bytes(got[1], f"{conf}_{pid}", max_figs)
+            figs = pn._figs_from_pdf_bytes(got[1], f"{conf}_{pid}", max_figs, url=pn.pdf_link(row))
             if figs:
                 return figs, f"pdf:{name}"
             break
@@ -97,6 +97,7 @@ def process(md: Path, rec: dict | None, *, embed_n: int, dry: bool) -> dict:
         figs, src = find_figs(text, rec, max_figs=8)
     except Exception as e:  # noqa: BLE001
         return {"note": str(md), "status": "error", "error": str(e)[:200]}
+    figs = [f for f in figs if pn.official.link(f)]
     if not figs:
         return {"note": str(md), "status": "no-figs", "source": src}
     chosen = pn.main_figs_first(figs)[:embed_n]
@@ -105,11 +106,7 @@ def process(md: Path, rec: dict | None, *, embed_n: int, dry: bool) -> dict:
         cur = md.read_text(encoding="utf-8", errors="replace")
         if real_embeds(cur):
             return {"note": str(md), "status": "already-has-figs"}
-        body, local = pn.official.prepare(pn.insert_figs(cur, chosen), chosen)
-        for f in local:
-            figdir = md.parent / "figs"
-            figdir.mkdir(exist_ok=True)
-            (figdir / f["fname"]).write_bytes(f["data"])
+        body, _ = pn.official.prepare(pn.insert_figs(cur, chosen), chosen)
         md.write_text(body, encoding="utf-8")
     return {"note": str(md), "status": "added", "source": src, "n": len(chosen),
             "captioned": sum(1 for f in chosen if f.get("caption"))}

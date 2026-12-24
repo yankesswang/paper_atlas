@@ -20,6 +20,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
 import urllib.parse
 from html.parser import HTMLParser
@@ -45,13 +46,14 @@ CONF_META = {
     "neurips2026": ("NeurIPS 2026", Path.home() / "Documents/NeurIPS2026/neurips2026_papers.csv"),
     "iclr2026": ("ICLR 2026", Path.home() / "Documents/ICLR2026/iclr2026_papers.csv"),
     "cvpr2026": ("CVPR 2026", Path.home() / "Documents/CVPR2026/cvpr2026_papers.csv"),
+    "aaai2026": ("AAAI 2026", Path.home() / "Documents/AAAI2026/aaai2026_papers.csv"),
     "emnlp2025": ("EMNLP 2025", Path.home() / "Documents/EMNLP2025/emnlp2025_papers.csv"),
     "emnlp2026": ("EMNLP 2026", Path.home() / "Documents/EMNLP2026/emnlp2026_papers.csv"),
 }
 # 推理模型(qwen3.x 等)的 reasoning token 也算在 max_tokens 內 → 每次呼叫額外加這麼多
 REASON_PAD = 0
 REASONING_EFFORT = ""  # 非空時送 reasoning_effort(如 none 關閉推理)
-WITH_CARD = True
+WITH_CARD = False  # 總覽圖卡是自己生成的圖檔,筆記預設只放連結
 WITH_FUSION = True
 FUSION_K = 8
 GCC_URL = "http://127.0.0.1:8088"
@@ -128,7 +130,7 @@ def describe_figures(api: str, model: str, figs: list[dict], title: str, *, on_f
              "gif": "image/gif", "webp": "image/webp"}
     def describe(i: int, f: dict) -> None:
         f["vision"] = ""
-        if len(f["data"]) > 4_000_000:  # 過大的圖直接略過,省 VLM 時間
+        if not f["data"] or len(f["data"]) > 4_000_000:  # 沒有整張圖可看,或過大的圖,直接略過
             return
         mime = mimes.get(f["fname"].rsplit(".", 1)[-1].lower(), "image/png")
         b64 = base64.b64encode(f["data"]).decode()
@@ -258,6 +260,9 @@ def _title_sim(a: str, b: str) -> float:
     return len(wa & wb) / max(len(wa | wb), 1)
 
 
+_ARXIV_LOCK = threading.Lock()
+
+
 def arxiv_lookup(title: str) -> dict | None:
     """會議標題與 arXiv 版常有出入 → 多種查詢 + 模糊匹配(Jaccard≥0.55)。"""
     queries = [f'ti:"{title}"']
@@ -272,7 +277,9 @@ def arxiv_lookup(title: str) -> dict | None:
         url = ("http://export.arxiv.org/api/query?search_query="
                + urllib.parse.quote(q) + "&max_results=8")
         try:
-            xml = get(url).decode("utf-8", "replace")
+            with _ARXIV_LOCK:
+                xml = get(url).decode("utf-8", "replace")
+                time.sleep(0.5)  # 避免多執行緒併發觸發 arXiv API 限流
         except Exception:  # noqa: BLE001
             continue
         for e in re.findall(r"<entry>(.*?)</entry>", xml, re.S):
@@ -299,45 +306,77 @@ def arxiv_lookup(title: str) -> dict | None:
 
 
 def html_figures(html: str) -> list[dict]:
-    """Keep nested subfigures inside their numbered parent figure."""
+    """Keep nested subfigures inside their numbered parent figure.
+
+    外層 <figure> 只是排版用的外框(圖說沒有圖號)、內層各自帶 "Figure N" 圖說時,
+    內層才是真正的圖 → 拆開成獨立項目。"""
+    numbered = re.compile(r"Fig(?:ure|\.)?\s*\d+\b", re.I)
+
     class Figures(HTMLParser):
         def __init__(self):
             super().__init__(convert_charrefs=True)
             self.depth = 0
-            self.caption = False
+            self.caption = None  # 目前正在收集圖說的 dict(外層或內層)
             self.current = None
+            self.sub = None      # 目前所在的第二層 figure
             self.items = []
 
         def handle_starttag(self, tag, attrs):
             attrs = dict(attrs)
+            if tag == "svg" and self.depth:  # TikZ 等直接畫在網頁裡的圖,沒有對應的圖檔
+                self.current["drawn"] = True
+                if self.sub is not None:
+                    self.sub["drawn"] = True
             if tag == "figure":
+                new = {"images": [], "caption": "", "nested": False, "drawn": False, "blank": False, "id": attrs.get("id") or ""}
                 if not self.depth:
-                    self.current = {"images": [], "caption": "", "nested": False}
+                    self.current = {**new, "subs": []}
                 else:
                     self.current["nested"] = True
+                    if self.depth == 1:
+                        self.sub = new
+                        self.current["subs"].append(self.sub)
+                    elif self.sub is not None:
+                        self.sub["nested"] = True
                 self.depth += 1
             elif self.depth:
+                src = None
                 if tag == "img" and attrs.get("src"):
-                    self.current["images"].append(attrs["src"])
+                    src = attrs["src"]
                 elif tag == "object" and re.search(r"\.svg(?:\?|$)", attrs.get("data", ""), re.I):
-                    self.current["images"].append(attrs["data"])
+                    src = attrs["data"]
+                if src:
+                    self.current["images"].append(src)
+                    if self.sub is not None:
+                        self.sub["images"].append(src)
                 elif tag == "figcaption" and self.depth == 1:
-                    self.caption = True
+                    self.caption = self.current
+                elif tag == "figcaption" and self.depth == 2 and self.sub is not None:
+                    self.caption = self.sub
 
         def handle_endtag(self, tag):
-            if tag == "figcaption" and self.depth == 1:
-                self.caption = False
+            if tag == "figcaption" and self.depth in (1, 2):
+                self.caption = None
             elif tag == "figure" and self.depth:
                 self.depth -= 1
+                if self.depth == 1:
+                    self.sub = None
                 if not self.depth:
-                    self.current["caption"] = re.sub(r"\s+", " ", self.current["caption"]).strip()[:400]
-                    self.items.append(self.current)
+                    cur = self.current
+                    subs = cur.pop("subs")
+                    cur["blank"] = any(not f["images"] for f in subs)  # 有一格沒有圖檔
+                    for f in [cur, *subs]:
+                        f["caption"] = re.sub(r"\s+", " ", f["caption"]).strip()[:400]
+                    if not numbered.match(cur["caption"]) and any(numbered.match(f["caption"]) for f in subs):
+                        self.items.extend(subs)
+                    else:
+                        self.items.append(cur)
                     self.current = None
-                    self.caption = False
+                    self.caption = None
 
         def handle_data(self, data):
-            if self.caption and self.current is not None:
-                self.current["caption"] += data
+            if self.caption is not None:
+                self.caption["caption"] += data
 
     parser = Figures()
     parser.feed(html)
@@ -347,7 +386,8 @@ def html_figures(html: str) -> list[dict]:
 def fetch_figures(arxiv_id: str, max_figs: int = 8, *, fetch=None,
                   pdf_fallback: bool = True) -> list[dict]:
     """從 arXiv HTML 版抓 figure 圖檔 + caption(無多模態也能嵌圖:
-    圖用檔案、caption 用文字給模型)。回傳 [{fname, caption, data}]。"""
+    圖用檔案、caption 用文字給模型)。回傳 [{fname, caption, data, links, page}]:
+    data 只給 VLM 看圖,不存檔;筆記放 links(arXiv 圖檔網址),沒有就放 page(原文中那張圖的位置)。"""
     base_id = arxiv_id.split("v")[0]
     raw_fetch = fetch or get
 
@@ -369,20 +409,25 @@ def fetch_figures(arxiv_id: str, max_figs: int = 8, *, fetch=None,
     base = f"https://arxiv.org/html/{arxiv_id}/"
     figs = []
     failed = 0
-    composite: list[dict] = []  # 由多張小圖拼成的圖(HTML 沒有整張圖)→ 稍後改用 PDF 截圖
+    composite: list[dict] = []  # HTML 沒有整張圖檔的圖 → 看圖改用 PDF 截圖
     parsed = html_figures(h)
-    official_urls = official.numbered(parsed, arxiv_id)
+    names = set()
     for index, figure in enumerate(parsed[: max_figs * 3], 1):
         if not figure["images"]:
             continue
         caption = figure["caption"]
-        number = re.search(r"(?:Figure|Fig\.?)\s*(\d+)", caption, re.I)
-        figure_num = int(number.group(1)) if number else index
+        number = official.label(caption)
+        stem = f"arxiv_{base_id.replace('.', '_')}_fig" + (number.zfill(2) if number else f"x{index:02d}").replace(".", "-")
+        if stem in names:  # 附錄重新編號時,以先出現的正文圖為準
+            continue
+        source = {"links": official.panels(arxiv_id, figure), "page": base.rstrip("/") + (f"#{figure['id']}" if figure["id"] else "")}
         # TikZ / 多面板圖在 HTML 版會拆成好幾張 <img>;只取第一張會把「圖中的例圖」
-        # (例:架構圖裡的一張車子照片)誤當成整張圖 → 標記起來,改從 PDF 依圖說截整張
-        if len(figure["images"]) > 1:
-            entry = {"fname": f"arxiv_{arxiv_id.split('v')[0].replace('.', '_')}_fig{figure_num:02d}.png",
-                     "caption": re.sub(r"\s+", " ", caption)[:400], "data": b""}
+        # (例:架構圖裡的一張車子照片)誤當成整張圖 → 標記起來,看圖改用 PDF 依圖說截的整張
+        if len(figure["images"]) > 1 or figure["drawn"]:
+            if not number:
+                continue
+            names.add(stem)
+            entry = {"fname": f"{stem}.png", "caption": caption, "data": b"", **source}
             figs.append(entry)
             composite.append(entry)
             if len(figs) >= max_figs:
@@ -402,7 +447,6 @@ def fetch_figures(arxiv_id: str, max_figs: int = 8, *, fetch=None,
             url = base + src
         is_svg = bool(re.search(r"\.svg(?:\?|$)", url, re.I))
         ext = "png" if is_svg else (re.search(r"\.(png|jpe?g|gif|webp)(?:\?|$)", url, re.I) or [None, "png"])[1].lower()
-        fname = f"arxiv_{arxiv_id.split('v')[0].replace('.', '_')}_fig{figure_num:02d}.{ext}"
         try:
             data = fetch(url, timeout=60)
             if is_svg:
@@ -416,23 +460,17 @@ def fetch_figures(arxiv_id: str, max_figs: int = 8, *, fetch=None,
             continue
         if len(data) < 3000:  # 裝飾性小圖略過
             continue
-        figs.append({"fname": fname, "caption": caption, "data": data, "source_url": official_urls.get(figure_num) if number else None})
+        names.add(stem)
+        figs.append({"fname": f"{stem}.{ext}", "caption": caption, "data": data, **source})
         if len(figs) >= max_figs:
             break
         time.sleep(0.3)
     if composite:
-        # 依「Figure N」對回 PDF 截圖;對不到的拼圖寧可不放,也不放錯圖
-        num = lambda c: (re.search(r"(?:Figure|Fig\.?)\s*(\d+)", c or "", re.I) or [None, None])[1]  # noqa: E731
+        # 依「Figure N」對回 PDF 截圖給 VLM 看;對不到就只靠圖說,筆記照樣放連結
         pdf_figs = _figures_from_pdf(base_id, 30) if pdf_fallback else []
-        by_num = {num(f.get("caption")): f for f in pdf_figs if num(f.get("caption"))}
+        by_num = {official.label(f["caption"]): f["data"] for f in pdf_figs if official.label(f["caption"])}
         for entry in composite:
-            hit = by_num.get(num(entry["caption"]))
-            if hit:
-                entry["data"] = hit["data"]
-        dropped = [e for e in composite if not e["data"]]
-        if dropped:
-            print(f"  .. figs {base_id}: {len(dropped)} composite figure(s) not found in PDF, skipped", flush=True)
-        figs = [f for f in figs if f["data"]]
+            entry["data"] = by_num.get(official.label(entry["caption"]), b"")
     if failed:
         print(f"  .. figs {base_id}: {failed} image download(s) failed", flush=True)
     if not figs:  # HTML 有但圖全下載失敗(格式再變、CDN 擋)→ 退 PDF 抽圖
@@ -447,7 +485,7 @@ def _figures_from_pdf(base_id: str, max_figs: int) -> list[dict]:
     except Exception as e:  # noqa: BLE001
         print(f"  .. figs {base_id}: PDF download failed: {str(e)[:80]}", flush=True)
         return []
-    return _figs_from_pdf_bytes(pdf, f"arxiv_{base_id.replace('.', '_')}", max_figs)
+    return _figs_from_pdf_bytes(pdf, f"arxiv_{base_id.replace('.', '_')}", max_figs, url=f"https://arxiv.org/pdf/{base_id}")
 
 
 def strip_phantom_embeds(body: str, valid: set[str]) -> str:
@@ -510,14 +548,21 @@ def anthology_pdf_text(row: dict) -> tuple[str, bytes] | None:
     return _pdftotext(pdf), pdf
 
 
+def pdf_link(row: dict) -> str:
+    """論文公開 PDF 的網址;查不到回空字串。"""
+    if ANTHOLOGY_ID.match(str(row.get("id", ""))):
+        return f"https://aclanthology.org/{row['id']}.pdf"
+    url = (row.get("pdf_url") or "").strip()
+    forum = (row.get("openreview") or "").strip()
+    if not url and "/forum?" in forum:
+        url = forum.replace("/forum?", "/pdf?", 1)
+    return url if url.startswith("http") else ""
+
+
 def openreview_pdf_text(row: dict) -> tuple[str, bytes] | None:
     """NeurIPS/ICLR 等 OpenReview 論文直接抓官方 PDF。"""
-    url = (row.get("pdf_url") or "").strip()
+    url = pdf_link(row)
     if not url:
-        forum = (row.get("openreview") or "").strip()
-        if "/forum?" in forum:
-            url = forum.replace("/forum?", "/pdf?", 1)
-    if not url.startswith("http"):
         return None
     try:
         pdf = get(url, timeout=120)
@@ -712,7 +757,7 @@ def _crop_figures_by_caption(pdf: bytes, base: str, max_figs: int) -> list[dict]
                 continue
             seen.add(num)
             figs.append({"fname": f"{base}_fig{len(figs)+1:02d}.png",
-                         "caption": ctext[:400], "data": data, "_num": int(num)})
+                         "caption": ctext[:400], "data": data, "_num": int(num), "page_no": page.number + 1})
             if len(figs) >= max_figs:
                 break
         if len(figs) >= max_figs:
@@ -743,13 +788,16 @@ def _figs_by_pdfimages(pdf: bytes, base: str, max_figs: int) -> list[dict]:
     return figs
 
 
-def _figs_from_pdf_bytes(pdf: bytes, base: str, max_figs: int = 6) -> list[dict]:
-    """PDF 抽圖:先依圖說截圖(含向量圖、附圖說),截不到才退回 pdfimages 抽點陣圖。"""
+def _figs_from_pdf_bytes(pdf: bytes, base: str, max_figs: int = 6, *, url: str = "") -> list[dict]:
+    """PDF 抽圖:先依圖說截圖(含向量圖、附圖說),截不到才退回 pdfimages 抽點陣圖。
+    圖只給 VLM 看;筆記放的是 url 加頁碼的連結。"""
     try:
         figs = _crop_figures_by_caption(pdf, base, max_figs)
     except Exception as e:  # noqa: BLE001
         print(f"  .. figs {base}: caption crop failed: {str(e)[:80]}", flush=True)
         figs = []
+    for f in figs:
+        f["page"] = f"{url}#page={f.pop('page_no')}" if url else ""
     if not figs:
         figs = _figs_by_pdfimages(pdf, base, max_figs)
     if not figs:
@@ -808,7 +856,7 @@ def make_note(row: dict, venue: str, api: str, model: str,
         url = f"https://arxiv.org/abs/{ax['arxiv_id']}"
     else:
         base = f"{conf}_{row['id']}"
-        figs = _figs_from_pdf_bytes(pdf_bytes, base) if pdf_bytes else []
+        figs = _figs_from_pdf_bytes(pdf_bytes, base, url=pdf_link(row)) if pdf_bytes else []
         url = row.get("openreview") or (f"https://aclanthology.org/{row['id']}"
                if ANTHOLOGY_ID.match(str(row["id"])) else row.get("virtualsite") or "")
     fig_block = ""
@@ -837,13 +885,13 @@ def make_note(row: dict, venue: str, api: str, model: str,
     want = min(len(figs), 3)
     if len(used) < want:
         seen = {u["fname"] for u in used}
-        cands = [f for f in figs if f["fname"] not in seen]
+        cands = [f for f in figs if f["fname"] not in seen and official.link(f)]
         extra = main_figs_first(cands)[: want - len(used)]
         body = insert_figs(body, extra)
         used += extra
     body = fix_note_format(body, orig_title=title)
     # 自動產出「一圖看懂」科普總覽圖卡並嵌在最上方標題區下
-    if WITH_CARD and not any(f.get("source_url") for f in used):
+    if WITH_CARD:
         try:
             from pipelines.notes import paper_card
             base_id = (f"arxiv_{ax['arxiv_id'].split('v')[0].replace('.', '_')}"
@@ -855,7 +903,7 @@ def make_note(row: dict, venue: str, api: str, model: str,
             )
             if card_png:
                 card_fname = f"{base_id}_overview.png"
-                used.insert(0, {"fname": card_fname, "caption": "一圖看懂本篇論文", "data": card_png})
+                used.insert(0, {"fname": card_fname, "caption": "一圖看懂本篇論文", "data": card_png, "card": True})
                 embed = f"\n\n![[{card_fname}]]\n*一圖看懂 {title.split(':')[0]}（科普總覽圖卡）*\n"
                 mh = re.search(r"^##\s+[^\n]+\n", body, re.M)
                 if mh:
@@ -910,6 +958,7 @@ def note_slug(title: str) -> str:
 
 def _write_note(row: dict, res, conf: str = "") -> str:
     folder, body, figs = res
+    n_figs = len(figs)
     body, figs = official.prepare(body, figs)
     slug = note_slug(row["title"]) or "paper"
     dest = NOTES_ROOT / folder / f"{slug}.md"
@@ -940,7 +989,7 @@ def _write_note(row: dict, res, conf: str = "") -> str:
         result = db.get_db().papers.update_one({"_id": paper}, {"$set": upd})
         if not result.matched_count:
             raise note_progress.NoteTrackingError(f"找不到 {paper}，無法登記筆記 {rel}。")
-    return f"{folder}/{dest.name} (figs={len(figs)})"
+    return f"{folder}/{dest.name} (figs={n_figs})"
 
 
 def _is_new_format_note(note_path: str) -> bool:
@@ -1034,8 +1083,8 @@ def main() -> int:
                     help="推理模型每次呼叫額外的 max_tokens(qwen3.x 建議 4000)")
     ap.add_argument("--reasoning-effort", default="",
                     help="off/none/low/... ;qwen3.x 關閉推理")
-    ap.add_argument("--no-card", action="store_true",
-                    help="停用自動生成「一圖看懂」科普總覽圖卡")
+    ap.add_argument("--card", action=argparse.BooleanOptionalAction, default=False,
+                    help="另外生成「一圖看懂」科普總覽圖卡(會在筆記資料夾存一張圖檔)")
     ap.add_argument("--no-fusion", action="store_true",
                     help="停用單篇筆記完成後的即時跨文獻知識融合")
     ap.add_argument("--fusion-k", type=int, default=8,
@@ -1051,7 +1100,7 @@ def main() -> int:
     global REASON_PAD, REASONING_EFFORT, WITH_CARD, WITH_FUSION, FUSION_K, GCC_URL
     REASON_PAD = args.reason_pad
     REASONING_EFFORT = args.reasoning_effort
-    WITH_CARD = not args.no_card
+    WITH_CARD = args.card
     WITH_FUSION = not args.no_fusion
     FUSION_K = args.fusion_k
     GCC_URL = args.gcc_url

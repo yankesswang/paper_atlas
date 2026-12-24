@@ -70,7 +70,8 @@ def _vector_figure_pdf() -> bytes:
 
 
 def test_pdf_caption_crop_extracts_vector_figure():
-    figs = paper_notes._figs_from_pdf_bytes(_vector_figure_pdf(), "conf_1")
+    figs = paper_notes._figs_from_pdf_bytes(_vector_figure_pdf(), "conf_1", url="https://example.org/p.pdf")
+    assert figs[0]["page"] == "https://example.org/p.pdf#page=1"
     assert len(figs) == 1
     fig = figs[0]
     assert fig["fname"] == "conf_1_fig01.png"
@@ -137,8 +138,9 @@ def test_nested_html_subfigures_keep_parent_caption(monkeypatch):
     assert figs[0]["data"] == b"full-comparison"
     assert figs[0]["caption"].startswith("Figure 1:")
     # An unavailable full figure must not silently become a single misleading panel.
-    assert paper_notes.fetch_figures("2601.00001", fetch=lambda *_args, **_kwargs: html,
-                                    pdf_fallback=False) == []
+    [fig] = paper_notes.fetch_figures("2601.00001", fetch=lambda *_args, **_kwargs: html, pdf_fallback=False)
+    root = "https://arxiv.org/html/2601.00001"
+    assert fig["links"] == [f"{root}/a.png", f"{root}/b.png"] and fig["page"] == f"{root}#F1" and not fig["data"]
 
 
 def test_pdf_labels_bridge_gap_and_preserve_original_number():
