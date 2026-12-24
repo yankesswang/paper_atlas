@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowRight, ArrowsLeftRight, CaretRight, CheckCircle, Copy, Flask, GitBranch,
@@ -11,8 +12,9 @@ import Crumbs from './Crumbs'
 import PeelDrawer, { type DrillFrame } from './PeelDrawer'
 import SynthesisMap from './SynthesisMap'
 import FusionUpdates from './FusionUpdates'
+import TopicCompare from './TopicCompare'
 
-type SynTab = 'overview' | 'matrix' | 'raw'
+type SynTab = 'overview' | 'matrix' | 'raw' | 'compare'
 
 const REL_META: Record<RelationKind, { label: string; tone: string }> = {
   consensus: { label: '一致共識', tone: 'ok' },
@@ -130,7 +132,8 @@ export default function SynthesisView({
   onToggleRail?: () => void
 }) {
   const qc = useQueryClient()
-  const [tab, setTab] = useState<SynTab>('overview')
+  const [sp] = useSearchParams()
+  const [tab, setTab] = useState<SynTab>(() => (sp.get('tab') === 'compare' ? 'compare' : 'overview'))
   const [stack, setStack] = useState<DrillFrame[]>([])
 
   // Track & evolution state
@@ -139,7 +142,8 @@ export default function SynthesisView({
   useEffect(() => {
     setSelectedRev(revisions[revisions.length - 1]?.revision ?? data.revision ?? 1)
     setStack([])
-  }, [data.id, data.revision, revisions.length])
+    setTab(sp.get('tab') === 'compare' ? 'compare' : 'overview')
+  }, [data.id, data.revision, revisions.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Relations state
   const relations = data.relations ?? []
@@ -351,6 +355,11 @@ export default function SynthesisView({
           <button role="tab" aria-selected={tab === 'raw'} className={tab === 'raw' ? 'on' : ''} onClick={() => setTab('raw')}>
             Obsidian 原文
           </button>
+          {((data.snapshot_count ?? 0) > 0 || revisions.length > 1) && (
+            <button role="tab" aria-selected={tab === 'compare'} className={tab === 'compare' ? 'on' : ''} onClick={() => setTab('compare')}>
+              前後對比{(data.snapshot_count ?? 0) > 1 && <span className="num">{data.snapshot_count}</span>}
+            </button>
+          )}
         </div>
 
         {tab === 'overview' && (
@@ -741,6 +750,8 @@ export default function SynthesisView({
             </div>
           </section>
         )}
+
+        {tab === 'compare' && <TopicCompare topicId={data.id} />}
       </article>
 
       <PeelDrawer

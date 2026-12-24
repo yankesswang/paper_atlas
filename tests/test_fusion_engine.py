@@ -494,3 +494,50 @@ def test_knowledge_api_endpoints(isolated_env, monkeypatch):
     # Lint
     lint_r = client.get("/api/knowledge/lint").json()
     assert lint_r["ok"] is True, lint_r["problems"]
+
+
+def _cand(source_id: str, angle: str, extracted_at: str) -> dict:
+    return {
+        "canonical_zh": "分層記憶檢索", "canonical_en": "Hierarchical Memory Retrieval", "aliases": {"按需下鑽"},
+        "occurrences": [{"source_id": source_id, "source_title": source_id, "angle": angle, "extracted_at": extracted_at}],
+    }
+
+
+def test_merge_replaces_stale_entries_and_bumps_revision_only_for_new_sources(isolated_env):
+    db, _ = isolated_env
+    page = {
+        "_id": "concept:hmr", "slug": "hmr", "canonical_zh": "分層記憶檢索", "revision": 4, "aliases": [],
+        "source_ids": ["emnlp2026:p1"], "synthesis_ids": ["fusion:a"],
+        # 沒有 extracted_at 的舊條目:同一篇論文、同一個意思的不同寫法
+        "relative_index": [{"source_id": "emnlp2026:p1", "angle": "分四層讀取"}, {"source_id": "emnlp2026:p1", "angle": "分成 L0-L3"}],
+    }
+    db.concept_pages.insert_one(dict(page))
+
+    fusion_engine._merge_into_page(db, page, _cand("emnlp2026:p1", "由粗到細讀取", "t2"), "fusion:a", {})
+    fusion_engine._merge_into_page(db, page, _cand("emnlp2026:p1", "按需展開原文", "t2"), "fusion:a", {})
+    saved = db.concept_pages.find_one({"slug": "hmr"})
+    assert [r["angle"] for r in saved["relative_index"]] == ["由粗到細讀取", "按需展開原文"]
+    assert saved["revision"] == 4
+
+    fusion_engine._merge_into_page(db, page, _cand("emnlp2026:p2", "圖譜分層", "t3"), "fusion:b", {})
+    saved = db.concept_pages.find_one({"slug": "hmr"})
+    assert saved["revision"] == 5
+    assert saved["source_ids"] == ["emnlp2026:p1", "emnlp2026:p2"]
+    assert len(saved["relative_index"]) == 3
+    assert saved["synthesis_ids"] == ["fusion:a", "fusion:b"]
+
+
+def test_augment_keeps_concepts_that_were_not_realigned(isolated_env, monkeypatch):
+    db, _ = isolated_env
+    fake_llm = _fake_llm_factory()
+    monkeypatch.setattr(fusion_engine, "make_llm_caller", lambda **_: (fake_llm, "mock-qwen-27b"))
+    doc1 = fusion_engine.run_fusion_job(question="長期對話記憶？", paper_ids=["emnlp2026:p1", "emnlp2026:p2"])
+    assert "cognitive-memory-graph" in doc1["concept_slugs"]
+    # 之前的更新已經漏掉、只剩概念頁還記得的概念
+    db.concept_pages.insert_one({"_id": "concept:lost", "slug": "lost", "canonical_zh": "漏掉的概念", "synthesis_ids": [doc1["_id"]]})
+
+    real = fusion_engine.reconcile_concepts
+    monkeypatch.setattr(fusion_engine, "reconcile_concepts",
+                        lambda *a, **k: [c for c in real(*a, **k) if c["slug"] == "evidence-utilization"])
+    doc2 = fusion_engine.run_fusion_job(question="", paper_ids=["emnlp2026:p3"], existing_topic_id=doc1["_id"])
+    assert doc2["concept_slugs"] == [*doc1["concept_slugs"], "evidence-utilization", "lost"]

@@ -1,0 +1,672 @@
+/* Paper Atlas · Subtopic Plan A (v3): Full-Width Branch Map + Clean List/Matrix Stage + Slide-Over Peek */
+.topic-read.is-studio {
+  max-width: 1420px;
+}
+
+.tgs-studio {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* ── 1. Full-Width Interactive Branch Map ── */
+.tgs-map-shell {
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--bg);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+
+.tgs-map-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.tgs-bar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tgs-bar-title {
+  font-weight: 700;
+  color: var(--txt);
+}
+
+.tgs-bar-hint {
+  color: var(--txt-3);
+  font-size: 12px;
+}
+
+.tgs-bar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tgs-seg-group {
+  display: inline-flex;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.tgs-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--txt-2);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 140ms var(--ease), color 140ms var(--ease);
+}
+
+.tgs-seg-btn:hover {
+  color: var(--txt);
+}
+
+.tgs-seg-btn.is-on {
+  background: var(--acc);
+  color: #fff;
+}
+
+.tgs-toggle-btn {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--txt-2);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.tgs-toggle-btn:hover {
+  border-color: var(--acc);
+  color: var(--txt);
+}
+
+.tgs-map-stage {
+  padding: 18px 20px;
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--line-strong) 1px, transparent 1px);
+  background-size: 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tgs-hub-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tgs-hub-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 15px;
+  border-radius: 11px;
+  border: 1.5px solid var(--acc);
+  background: var(--acc);
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--shadow);
+  transition: transform 140ms var(--ease);
+}
+
+.tgs-hub-btn:hover {
+  transform: translateY(-1px);
+}
+
+.tgs-hub-btn:not(.is-on) {
+  background: var(--surface);
+  color: var(--txt);
+  border-color: var(--line-strong);
+}
+
+.tgs-hub-meta {
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.85;
+  font-family: var(--mono);
+}
+
+.tgs-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--txt-2);
+}
+
+.tgs-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tgs-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.tgs-branch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+  gap: 10px;
+}
+
+.tgs-branch-card {
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  background: var(--surface);
+  cursor: pointer;
+  transition: transform 140ms var(--ease), border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+
+.tgs-branch-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow);
+}
+
+.tgs-branch-card.is-on {
+  border-color: var(--acc);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc) 22%, transparent);
+  background: color-mix(in srgb, var(--acc) 5%, var(--surface));
+}
+
+.tgs-branch-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.tgs-branch-count {
+  font-family: var(--mono);
+  font-weight: 600;
+  color: var(--txt-3);
+}
+
+.tgs-branch-title {
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.46;
+  color: var(--txt);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ── 2. Clean Frameless Main Stage (Style 2 + Style 3) ── */
+.tgs-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.tgs-verdict {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tgs-verdict-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tgs-verdict-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.tgs-verdict-title {
+  margin: 0;
+  font-size: clamp(19px, 2vw, 23px);
+  font-weight: 750;
+  line-height: 1.38;
+  letter-spacing: -0.01em;
+  color: var(--txt);
+  max-width: 78ch;
+}
+
+.tgs-verdict-body {
+  font-size: 14.5px;
+  line-height: 1.78;
+  color: var(--txt-2);
+  max-width: 82ch;
+}
+
+/* Flatten any nested cards inside FindingBody so there is no card-in-card clutter */
+.tgs-verdict-body .fb-lead {
+  background: transparent;
+  border: 0;
+  border-left: 3px solid var(--acc);
+  border-radius: 0;
+  padding: 2px 0 2px 14px;
+  margin-bottom: 10px;
+}
+
+.tgs-verdict-body .fb-list li {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 8px 0;
+}
+
+.tgs-stage-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tgs-stage-count {
+  font-size: 13px;
+  color: var(--txt-3);
+}
+
+.tgs-stage-count strong {
+  color: var(--txt);
+  font-weight: 700;
+}
+
+.tgs-reset-btn {
+  border: 0;
+  background: transparent;
+  color: var(--acc);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-left: 10px;
+}
+
+.tgs-reset-btn:hover {
+  text-decoration: underline;
+}
+
+/* Style 2: Clean Hairline-Divided Paper List */
+.tgs-list {
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+}
+
+.tgs-list-row {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  padding: 15px 10px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 20px;
+  cursor: pointer;
+  transition: background 140ms var(--ease);
+}
+
+.tgs-list-row:last-child {
+  border-bottom: 0;
+}
+
+.tgs-list-row:hover {
+  background: color-mix(in srgb, var(--acc) 5%, transparent);
+}
+
+.tgs-list-row.is-active {
+  background: color-mix(in srgb, var(--acc) 9%, transparent);
+}
+
+.tgs-list-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tgs-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.tgs-list-venue {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--acc);
+  flex-shrink: 0;
+}
+
+.tgs-list-title {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.42;
+  color: var(--txt);
+}
+
+.tgs-list-row:hover .tgs-list-title {
+  color: var(--acc);
+}
+
+.tgs-list-claim {
+  font-size: 13.5px;
+  line-height: 1.62;
+  color: var(--txt-2);
+}
+
+.tgs-list-action {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--txt-3);
+  white-space: nowrap;
+}
+
+.tgs-list-row:hover .tgs-list-action {
+  color: var(--acc);
+}
+
+/* Style 3: Clean Horizontal Comparison Matrix */
+.tgs-matrix-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.tgs-matrix {
+  width: 100%;
+  min-width: 860px;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+
+.tgs-matrix thead th {
+  padding: 11px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--txt-3);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+
+.tgs-matrix thead th:first-child {
+  padding-left: 8px;
+}
+
+.tgs-matrix tbody tr {
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  transition: background 140ms var(--ease);
+}
+
+.tgs-matrix tbody tr:last-child {
+  border-bottom: 0;
+}
+
+.tgs-matrix tbody tr:hover {
+  background: color-mix(in srgb, var(--acc) 5%, transparent);
+}
+
+.tgs-matrix tbody tr.is-active {
+  background: color-mix(in srgb, var(--acc) 9%, transparent);
+}
+
+.tgs-matrix td {
+  padding: 14px;
+  vertical-align: top;
+  line-height: 1.6;
+  color: var(--txt-2);
+}
+
+.tgs-matrix td:first-child {
+  padding-left: 8px;
+  width: 220px;
+}
+
+.tgs-matrix-paper {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--txt);
+  line-height: 1.42;
+}
+
+.tgs-matrix tbody tr:hover .tgs-matrix-paper {
+  color: var(--acc);
+}
+
+.tgs-matrix-venue {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--acc);
+  margin-bottom: 3px;
+}
+
+.tgs-matrix .tgs-preview,
+.tgs-matrix .tgs-preview p {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+.tgs-matrix-finding {
+  color: var(--txt);
+  font-weight: 500;
+}
+
+.tgs-matrix-muted {
+  color: var(--txt-3);
+}
+
+/* ── 3. Slide-Over Frameless Side-Peek Drawer ── */
+.tgs-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(15, 23, 42, 0.34);
+  backdrop-filter: blur(2px);
+}
+
+.tgs-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 95;
+  height: 100dvh;
+  width: min(560px, 100vw);
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  box-shadow: -12px 0 36px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-direction: column;
+}
+
+.tgs-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 22px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.tgs-drawer-kicker {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--txt-3);
+}
+
+.tgs-drawer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tgs-drawer-btn {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--txt-2);
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tgs-drawer-btn:hover:not(:disabled) {
+  border-color: var(--acc);
+  color: var(--txt);
+}
+
+.tgs-drawer-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.tgs-drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 22px 24px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.tgs-drawer-title {
+  margin: 6px 0 4px;
+  font-size: 19px;
+  font-weight: 750;
+  line-height: 1.38;
+  color: var(--txt);
+}
+
+.tgs-drawer-en {
+  font-size: 12.5px;
+  color: var(--txt-3);
+  line-height: 1.45;
+}
+
+.tgs-drawer-claim {
+  margin: 0;
+  padding: 4px 0 4px 14px;
+  border-left: 3px solid var(--acc);
+  font-size: 14.5px;
+  line-height: 1.75;
+  color: var(--txt);
+  font-weight: 500;
+}
+
+.tgs-drawer-links {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.tgs-drawer-links-h {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--txt-3);
+  margin-bottom: 2px;
+}
+
+.tgs-drawer-link-btn {
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  padding: 8px 11px;
+  font-size: 12.5px;
+  color: var(--txt-2);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tgs-drawer-link-btn:hover {
+  border-color: var(--acc);
+  color: var(--txt);
+}
+
+.tgs-drawer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 22px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+
+@media (max-width: 640px) {
+  .tgs-list-row {
+    flex-direction: column;
+    gap: 8px;
+  }
+}

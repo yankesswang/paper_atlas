@@ -368,6 +368,10 @@ def paper_links(conf: str, pid: str) -> dict:
 def topics() -> list[dict]:
     db = get_db()
     ts = list(db.topics.find({}, {"md": 0, "cards": 0, "digests": 0}))
+    snap_counts = {
+        d["_id"]: d["n"]
+        for d in db.topic_snapshots.aggregate([{"$group": {"_id": "$topic_id", "n": {"$sum": 1}}}])
+    }
     titles = {p["_id"]: p.get("title_zh") or p["title"] for p in db.papers.find(
         {"_id": {"$in": [x for t in ts for x in t.get("papers", [])]}}, {"title": 1, "title_zh": 1})}
     return [{"id": t["_id"], "name": t["name"], "summary": t.get("summary", ""), "scope": t.get("scope", ""),
@@ -376,6 +380,7 @@ def topics() -> list[dict]:
              "question": t.get("question", ""), "revision": t.get("revision", 1),
              "concept_count": len(t.get("concept_slugs") or []),
              "relation_count": len(t.get("relations") or []),
+             "snapshot_count": snap_counts.get(t["_id"], 0),
              "papers": [{"id": x, "title": titles.get(x, x)} for x in t.get("papers", [])],
              "updated_at": t.get("updated_at")}
             for t in sorted(ts, key=lambda t: (t.get("style") != "synthesis-v2", -len(t.get("papers", []))))]
@@ -490,6 +495,49 @@ def _findings(t: dict, stem_of: dict[str, str], label_of: dict[str, str] | None 
     return out
 
 
+@router.get("/topic/{tid:path}/snapshots")
+def topic_snapshots(tid: str) -> dict:
+    """回傳該主題／融合的目前版本與所有升級前快照（供前端前後對比使用）。"""
+    from pipelines.knowledge.topic_snapshots import compute_topic_metrics, snapshot_label
+
+    db = get_db()
+    t = db.topics.find_one({"_id": tid})
+    if not t and (al := db.topic_aliases.find_one({"_id": tid})):
+        t = db.topics.find_one({"_id": al["to"]})
+    if not t:
+        raise HTTPException(404, "topic not found")
+
+    snaps = list(db.topic_snapshots.find({"topic_id": t["_id"]}).sort("captured_at", -1))
+    return {
+        "topic_id": t["_id"],
+        "name": t.get("name", ""),
+        "style": t.get("style", ""),
+        "current": {
+            "label": f"目前版本（{snapshot_label(t)}）",
+            "style": t.get("style") or "read",
+            "revision": t.get("revision"),
+            "updated_at": t.get("updated_at"),
+            "md": t.get("md") or "",
+            "metrics": compute_topic_metrics(t),
+        },
+        "snapshots": [
+            {
+                "id": s["_id"],
+                "label": s.get("label") or snapshot_label(s),
+                "style": s.get("style") or "read",
+                "revision": s.get("revision"),
+                "reason": s.get("reason") or "",
+                "captured_at": s.get("captured_at"),
+                "source_updated_at": s.get("source_updated_at"),
+                "md": s.get("md") or "",
+                "metrics": s.get("metrics") or compute_topic_metrics(s),
+            }
+            for s in snaps
+        ],
+        "revisions": t.get("revisions") or [],
+    }
+
+
 @router.get("/topic/{tid:path}")
 def topic(tid: str) -> dict:
     db = get_db()
@@ -519,7 +567,8 @@ def topic(tid: str) -> dict:
            "papers": papers, "edges": n_edges, "md": t["md"], "updated_at": t.get("updated_at"),
            "area": {"id": area["_id"], "name": area["name"]} if area else None,
            "cards": t.get("cards") or {}, "digests": t.get("digests") or {}, "routes": routes,
-           "style": t.get("style", ""), "agent": t.get("agent"), "findings": _findings(t, stem_of, {pid: _label(m) for pid, m in meta.items()})}
+           "style": t.get("style", ""), "agent": t.get("agent"), "findings": _findings(t, stem_of, {pid: _label(m) for pid, m in meta.items()}),
+           "snapshot_count": db.topic_snapshots.count_documents({"topic_id": t["_id"]})}
     if t.get("style") == "synthesis-v2":
         cslugs = t.get("concept_slugs") or []
         concept_docs = {

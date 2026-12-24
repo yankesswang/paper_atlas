@@ -37,6 +37,8 @@ from pipelines.paths import ROOT
 from rag.db import get_db as get_db
 from tagging.llm import parse_json
 from tagging.textnorm import normalize, tokens
+from pipelines.knowledge.synthesis_critic import critique_fusion_output
+from pipelines.knowledge.topic_snapshots import save_topic_snapshot
 from pipelines.knowledge.topic_agent import _nums, note_text
 from pipelines.knowledge.topic_synthesis import (
     NOTES_DIR,
@@ -128,9 +130,11 @@ def make_llm_caller(
         token = token_override
 
     def call_json(system: str, user: str, max_tokens: int = 3500) -> dict:
+        # Qwen3 推理模型在過低 temperature 下易在 <think> 陷入重複循環，加微溫與輕量 presence_penalty
         body: dict[str, Any] = {
             "model": model,
-            "temperature": 0.1,
+            "temperature": 0.35,
+            "presence_penalty": 0.4,
             "max_tokens": max_tokens,
             "messages": [
                 {"role": "system", "content": system},
@@ -139,6 +143,8 @@ def make_llm_caller(
         }
         if effort:
             body["reasoning_effort"] = effort
+            if effort.strip().lower() in ("off", "none") and not cloud_llm.split(model):
+                body["think"] = False
         headers = {
             "Content-Type": "application/json",
             "X-GCC-Source": "paper-atlas",
@@ -158,7 +164,11 @@ def make_llm_caller(
                     req = Request(f"{api}/chat/completions", data=data, headers=headers)
                     with urlopen(req, timeout=300) as resp:
                         payload = json.load(resp)
-                content = (payload["choices"][0]["message"].get("content") or "").strip()
+                choice = payload["choices"][0]
+                content = (choice["message"].get("content") or "").strip()
+                if not content and choice.get("finish_reason") == "length":
+                    body["max_tokens"] = min(int(body["max_tokens"] * 1.4), 9000)
+                    raise ValueError(f"Empty content due to length limit (bumped max_tokens={body['max_tokens']})")
                 parsed = parse_json(content)
                 if isinstance(parsed, list):
                     parsed = next((x for x in parsed if isinstance(x, dict)), {})
@@ -168,7 +178,9 @@ def make_llm_caller(
             except HTTPError as exc:
                 msg = exc.read().decode("utf-8", errors="replace")[:300]
                 last_err = RuntimeError(f"HTTP {exc.code}: {msg}")
-                if exc.code < 500 and "Context size" not in msg:
+                low_msg = msg.lower()
+                ctx_err = ("context size" in low_msg) or ("context length" in low_msg) or ("上下文上限" in msg)
+                if exc.code < 500 and not ctx_err:
                     raise last_err from None
                 time.sleep(min(20 * (attempt + 1), 60))
             except (URLError, TimeoutError, ConnectionError) as exc:
@@ -284,9 +296,9 @@ CLAIM_EXTRACT_SYS = f"""你是幫工程師快速抓重點的研究分析師。�
    - models: ["出現的主要模型名"]
    - benchmarks: ["出現的基準資料集"]
 4. concepts 抽取 2–3 個**跨論文可重複使用、一眼看懂的中層技術概念**：
-   - 嚴格禁止把單篇論文自創的系統名或生造術語當概念名（禁止如「代理控制的漸進式揭露」「結構化證據充分性反思」「多分辨率記憶基底」）。
-   - 應該用通用好懂的中層概念，例如：「分層記憶檢索」「記憶寫入過濾」「記憶整理與壓縮」「事實與觀點分離」「證據利用（找到卻不會用）」「圖譜結構化記憶」「長期對話記憶」。
-   - 把這篇論文獨有的具體做法寫在 `angle`，不要塞進 `canonical_zh`！
+   - 嚴格禁止把單篇論文自創的系統名、單篇專用評測設計或生造術語當概念名（禁止如「代理控制的漸進式揭露」「結構化證據充分性反思」「配對任務評估」「雙軌結果驗證」「動態模擬用戶注入」）。
+   - 應該用通用好懂的中層概念，例如：「分層記憶檢索」「記憶寫入過濾」「記憶整理與壓縮」「事實與觀點分離」「證據利用（找到卻不會用）」「圖譜結構化記憶」「長期對話記憶」「提示注入防禦」「代理中止決策」。
+   - 把這篇論文獨有的具體做法或評測技巧寫在 `angle`，不要塞進 `canonical_zh`！
    - canonical_zh: 繁體中文好懂概念名（4–12 字）
    - canonical_en: 英文對應標準名稱
    - aliases: ["常見別名、縮寫或該論文使用的說法"]
@@ -328,7 +340,7 @@ def extract_paper_claims(
             f"論文標題：{paper_meta.get('title', '')}\n"
             f"中文標題：{paper_meta.get('title_zh', '')}\n"
             f"會議：{paper_meta.get('venue', '')}\n\n"
-            f"=== 筆記正文 ===\n{raw_text[:14000]}"
+            f"=== 筆記正文 ===\n{raw_text[:8000]}"
         )
         res = llm_fn(CLAIM_EXTRACT_SYS, user_prompt, 3200)
         claims_in = res.get("claims") if isinstance(res.get("claims"), list) else []
@@ -656,6 +668,159 @@ def _sync_skos_neighbors(db, doc: dict) -> list[dict]:
     return updated_neighbors
 
 
+def _merge_occurrences(rel_idx: list[dict], occurrences: list[dict]) -> list[dict]:
+    """把本次抽取的出處併入相對索引。
+
+    同一篇論文重新抽取後，舊抽取留下的條目已過期（說法改寫但意思相同），整批換成新的；
+    同一次抽取裡不同角度的條目則保留。
+    """
+    fresh = {o["source_id"]: o.get("extracted_at") for o in occurrences}
+    out = [r for r in rel_idx if r.get("source_id") not in fresh or r.get("extracted_at") == fresh[r["source_id"]]]
+    seen = {(r.get("source_id"), r.get("angle")) for r in out}
+    for occ in occurrences:
+        key = (occ["source_id"], occ["angle"])
+        if key not in seen:
+            out.append(occ)
+            seen.add(key)
+    return out
+
+
+def _merge_into_page(
+    db,
+    page: dict,
+    cand: dict,
+    fusion_id: str,
+    paper_metas: dict[str, dict],
+    judged: dict | None = None,
+) -> None:
+    """把概念候選併入既有概念頁。只有來源論文增加時才升版本。judged 是 LLM 判定 same 時的輸出。"""
+    def _texts(key: str) -> list[str]:
+        return [str(x).strip() for x in ((judged or {}).get(key) or []) if str(x).strip()]
+
+    old_sources = list(page.get("source_ids") or [])
+    source_ids = list(dict.fromkeys([*old_sources, *(o["source_id"] for o in cand["occurrences"])]))
+    updates: dict[str, Any] = {
+        "aliases": list(dict.fromkeys([
+            *(page.get("aliases") or []), cand["canonical_zh"], cand["canonical_en"], *cand["aliases"], *_texts("aliases"),
+        ])),
+        "relative_index": _merge_occurrences(list(page.get("relative_index") or []), cand["occurrences"]),
+        "source_ids": source_ids,
+        "synthesis_ids": list(dict.fromkeys([*(page.get("synthesis_ids") or []), fusion_id])),
+        "revision": int(page.get("revision") or 1) + (len(source_ids) > len(old_sources)),
+        "updated_at": _now(),
+    }
+    if judged is not None:
+        for k in ("failure_modes", "open_questions"):
+            updates[k] = list(dict.fromkeys([*(page.get(k) or []), *_texts(k)]))[:6]
+        for k in ("plain_summary", "why_it_matters", "concrete_example"):
+            val = str(judged.get(k) or "").strip()
+            if val and not page.get(k):
+                updates[k] = val
+    db.concept_pages.update_one({"_id": page["_id"]}, {"$set": updates})
+    page.update(updates)
+    save_concept_markdown(db, page, paper_metas)
+
+
+def _with_previous_concepts(db, prev_doc: dict, concepts: list[dict]) -> list[dict]:
+    """增量更新時保留融合頁原有的概念：每次只會重新對齊排名前幾個候選，沒排進去的不代表已經無關。
+
+    概念頁的 synthesis_ids 也算數，之前更新時漏掉的概念會在這裡補回來。
+    """
+    prev_slugs = list(prev_doc.get("concept_slugs") or [])
+    pages = {
+        c["slug"]: c
+        for c in db.concept_pages.find({"$or": [{"slug": {"$in": prev_slugs}}, {"synthesis_ids": prev_doc["_id"]}]}).sort("_id", 1)
+    }
+    pages.update({c["slug"]: c for c in concepts})
+    order = dict.fromkeys([*prev_slugs, *(c["slug"] for c in concepts), *pages])
+    return [pages[s] for s in order if s in pages]
+
+
+def _char_bigrams(text: str) -> set[str]:
+    clean = re.sub(r"\s+", "", (text or "").lower())
+    return {clean[i : i + 2] for i in range(max(0, len(clean) - 1))} if len(clean) >= 2 else ({clean} if clean else set())
+
+
+def _concept_text(item: dict) -> str:
+    aliases = item.get("aliases") or []
+    return " ".join(
+        x for x in (item.get("canonical_zh"), item.get("canonical_en"), *list(aliases)[:6], item.get("scope_note")) if x
+    )
+
+
+def _embed_texts_safe(texts: list[str]) -> list[list[float]] | None:
+    """可選語意向量化：本機 embedding 服務不可用或測試環境無服務時靜默降級回傳 None。"""
+    if not texts:
+        return None
+    try:
+        from tagging.llm import embed
+        vecs = embed(texts)
+        if vecs is not None and len(vecs) == len(texts):
+            return [list(map(float, v)) for v in vecs]
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+def _cosine_sim(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b))
+    na = sum(x * x for x in a) ** 0.5
+    nb = sum(y * y for y in b) ** 0.5
+    return dot / (na * nb) if na > 1e-9 and nb > 1e-9 else 0.0
+
+
+def _recall_existing_concepts(
+    cand: dict,
+    existing_pages: list[dict],
+    emb_cache: dict[str, list[float] | None],
+    top_k: int = 8,
+) -> list[dict]:
+    """混合召回既有概念頁：Embedding 語意相似度 ∪ 詞元/中文 2-gram 重疊（避免換個說法就重複造頁）。"""
+    if not existing_pages:
+        return []
+    cand_txt = _concept_text(cand)
+    c_toks = set(tokens(cand_txt))
+    c_bigrams = _char_bigrams(f"{cand.get('canonical_zh', '')}{cand.get('canonical_en', '')}")
+
+    # 嘗試批次補齊尚未快取的向量（只請求一次；失敗則在本次呼叫記為不可用，避免重複超時）
+    if "__emb_disabled__" not in emb_cache:
+        need_keys: list[str] = []
+        need_texts: list[str] = []
+        cand_key = f"cand:{normalize(cand_txt)[:80]}"
+        if cand_key not in emb_cache:
+            need_keys.append(cand_key)
+            need_texts.append(cand_txt)
+        for p in existing_pages:
+            pk = f"page:{p['slug']}"
+            if pk not in emb_cache:
+                need_keys.append(pk)
+                need_texts.append(_concept_text(p))
+        if need_texts:
+            vecs = _embed_texts_safe(need_texts)
+            if vecs is None:
+                emb_cache["__emb_disabled__"] = None
+            else:
+                for k, v in zip(need_keys, vecs):
+                    emb_cache[k] = v
+
+    cand_vec = emb_cache.get(f"cand:{normalize(cand_txt)[:80]}")
+    scored: list[tuple[float, dict]] = []
+    for p in existing_pages:
+        p_txt = _concept_text(p)
+        p_toks = set(tokens(p_txt))
+        p_bigrams = _char_bigrams(f"{p.get('canonical_zh', '')}{p.get('canonical_en', '')}")
+        tok_j = len(c_toks & p_toks) / max(len(c_toks | p_toks), 1)
+        bg_j = len(c_bigrams & p_bigrams) / max(len(c_bigrams | p_bigrams), 1)
+        lex_score = 0.65 * tok_j + 0.35 * bg_j
+        p_vec = emb_cache.get(f"page:{p['slug']}")
+        sem_score = _cosine_sim(cand_vec, p_vec) if (cand_vec and p_vec) else 0.0
+        score = 0.6 * sem_score + 0.4 * lex_score if (cand_vec and p_vec) else lex_score
+        scored.append((score, p))
+
+    scored.sort(key=lambda x: x[0], reverse=True)
+    return [p for _, p in scored[:top_k]]
+
+
 def reconcile_concepts(
     db,
     question: str,
@@ -712,6 +877,7 @@ def reconcile_concepts(
                 "domain_path": dpath or paper_metas[pid].get("topic") or "研究論文",
                 "location": c.get("location") or "全文",
                 "note": c.get("scope_note") or (ext["claims"][0]["claim"] if ext.get("claims") else ""),
+                "extracted_at": ext.get("extracted_at"),
             })
 
     def cand_score(item: dict) -> tuple[int, int]:
@@ -725,47 +891,21 @@ def reconcile_concepts(
 
     touched_slugs: list[str] = []
     source_to_concepts: dict[str, list[str]] = {pid: [] for pid in extracted_by_pid}
+    emb_cache: dict[str, list[float] | None] = {}
 
     for cand in ranked:
         cand_keys = {normalize(x) for x in [cand["canonical_zh"], cand["canonical_en"], *cand["aliases"]] if x}
         exact_slug = next((alias_to_slug[k] for k in cand_keys if k in alias_to_slug), None)
 
         if exact_slug and exact_slug in by_slug:
-            target_doc = by_slug[exact_slug]
-            merged_aliases = list(dict.fromkeys([*(target_doc.get("aliases") or []), cand["canonical_zh"], cand["canonical_en"], *cand["aliases"]]))
-            rel_idx = list(target_doc.get("relative_index") or [])
-            seen_ri = {(r.get("source_id"), r.get("angle")) for r in rel_idx}
+            _merge_into_page(db, by_slug[exact_slug], cand, fusion_id, paper_metas)
             for occ in cand["occurrences"]:
-                if (occ["source_id"], occ["angle"]) not in seen_ri:
-                    rel_idx.append(occ)
-                    seen_ri.add((occ["source_id"], occ["angle"]))
                 source_to_concepts[occ["source_id"]].append(exact_slug)
-            src_ids = list(dict.fromkeys([*(target_doc.get("source_ids") or []), *(o["source_id"] for o in cand["occurrences"])]))
-            syn_ids = list(dict.fromkeys([*(target_doc.get("synthesis_ids") or []), fusion_id]))
-            new_rev = int(target_doc.get("revision") or 1) + 1
-            db.concept_pages.update_one(
-                {"_id": target_doc["_id"]},
-                {"$set": {
-                    "aliases": merged_aliases,
-                    "relative_index": rel_idx,
-                    "source_ids": src_ids,
-                    "synthesis_ids": syn_ids,
-                    "revision": new_rev,
-                    "updated_at": _now(),
-                }},
-            )
-            target_doc.update(aliases=merged_aliases, relative_index=rel_idx, source_ids=src_ids, synthesis_ids=syn_ids, revision=new_rev)
-            save_concept_markdown(db, target_doc, paper_metas)
             touched_slugs.append(exact_slug)
             continue
 
-        # 否則以 lexical overlap 召回既有概念送 LLM 進行 SKOS 判定
-        c_toks = set(tokens(f"{cand['canonical_zh']} {cand['canonical_en']} {' '.join(cand['aliases'])}"))
-        scored_existing = sorted(
-            existing_pages,
-            key=lambda p: len(c_toks & set(tokens(f"{p.get('canonical_zh', '')} {p.get('canonical_en', '')} {' '.join(p.get('aliases') or [])}"))),
-            reverse=True,
-        )[:8]
+        # 混合召回既有概念（Embedding 語意相似度 ∪ 詞元/中文 bigram 重疊）送 LLM 進行 SKOS 判定
+        scored_existing = _recall_existing_concepts(cand, existing_pages, emb_cache, top_k=8)
         existing_brief = [
             {
                 "slug": p["slug"],
@@ -793,56 +933,9 @@ def reconcile_concepts(
         target_slug = str(res.get("target_slug") or "").strip()
 
         if rel == "same" and target_slug in by_slug:
-            target_doc = by_slug[target_slug]
-            merged_aliases = list(dict.fromkeys([
-                *(target_doc.get("aliases") or []),
-                cand["canonical_zh"],
-                cand["canonical_en"],
-                *cand["aliases"],
-                *[str(x).strip() for x in (res.get("aliases") or []) if str(x).strip()],
-            ]))
-            rel_idx = list(target_doc.get("relative_index") or [])
-            seen_ri = {(r.get("source_id"), r.get("angle")) for r in rel_idx}
+            _merge_into_page(db, by_slug[target_slug], cand, fusion_id, paper_metas, judged=res)
             for occ in cand["occurrences"]:
-                if (occ["source_id"], occ["angle"]) not in seen_ri:
-                    rel_idx.append(occ)
-                    seen_ri.add((occ["source_id"], occ["angle"]))
                 source_to_concepts[occ["source_id"]].append(target_slug)
-            src_ids = list(dict.fromkeys([*(target_doc.get("source_ids") or []), *(o["source_id"] for o in cand["occurrences"])]))
-            syn_ids = list(dict.fromkeys([*(target_doc.get("synthesis_ids") or []), fusion_id]))
-            failure_modes = list(dict.fromkeys([*(target_doc.get("failure_modes") or []), *[str(x).strip() for x in (res.get("failure_modes") or []) if str(x).strip()]]))[:6]
-            open_qs = list(dict.fromkeys([*(target_doc.get("open_questions") or []), *[str(x).strip() for x in (res.get("open_questions") or []) if str(x).strip()]]))[:6]
-            new_rev = int(target_doc.get("revision") or 1) + 1
-            backfill = {}
-            for k in ("plain_summary", "why_it_matters", "concrete_example"):
-                val = str(res.get(k) or "").strip()
-                if val and not target_doc.get(k):
-                    backfill[k] = val
-            db.concept_pages.update_one(
-                {"_id": target_doc["_id"]},
-                {"$set": {
-                    "aliases": merged_aliases,
-                    "relative_index": rel_idx,
-                    "source_ids": src_ids,
-                    "synthesis_ids": syn_ids,
-                    "failure_modes": failure_modes,
-                    "open_questions": open_qs,
-                    "revision": new_rev,
-                    "updated_at": _now(),
-                    **backfill,
-                }},
-            )
-            target_doc.update(
-                aliases=merged_aliases,
-                relative_index=rel_idx,
-                source_ids=src_ids,
-                synthesis_ids=syn_ids,
-                failure_modes=failure_modes,
-                open_questions=open_qs,
-                revision=new_rev,
-                **backfill,
-            )
-            save_concept_markdown(db, target_doc, paper_metas)
             touched_slugs.append(target_slug)
             continue
 
@@ -935,41 +1028,42 @@ def reconcile_concepts(
     return [fresh_by_slug[s] for s in uniq_touched if s in fresh_by_slug]
 
 
-# ───────────────────────── Stage 3: Synthesis Matrix & 6-Way Relations ─────────────────────────
-MATRIX_RELATIONS_SYS = f"""你是幫工程師寫架構對照表的主題閱讀（Syntopical Reading）分析師。
-給你一個「研究問題」、多篇論文的結構化「帶條件主張（Claims）」與「分面（Facets）」、對齊後的「權威概念」，以及既有的論文關係提示。
+# ───────────────────────── Stage 3: Synthesis Matrix (3a) & 6-Way Relations (3b) ─────────────────────────
+MATRIX_ONLY_SYS = f"""你是幫工程師寫架構對照表的主題閱讀（Syntopical Reading）分析師。
+給你一個「研究問題」、多篇論文的結構化「帶條件主張（Claims）」與「分面（Facets）」。
 {PLAIN_STYLE_RULES}
 
-請建立一張「綜合矩陣（Synthesis Matrix）」與「6 類跨來源論證關係」：
-1. title: 直白好懂、有觀點的繁體中文標題（10–24 字，不要寫「全鏈路取捨」這類抽象詞；例：「長對話 Agent 記憶：何時該存、怎麼查、為什麼還是答錯」）
+本步驟只建立「標題」與「綜合矩陣（Synthesis Matrix）」（直接精簡輸出 JSON，不要在思考中逐一草擬長文）：
+1. title: 直白好懂、有觀點的繁體中文標題（約 12–24 字，例：「長對話 Agent 記憶：何時該存、怎麼查、為什麼還是答錯」）
 2. slug: 簡短英文 kebab-case slug（例如 agent-memory-write-retrieve-use-tradeoffs）
-3. dimensions: 4–5 個用來橫向對齊所有論文的比較維度（陣列），每項 {{"key": "英文snake_case", "label": "繁中欄位名", "description": "比較什麼"}}。
-   預設應涵蓋：解決痛點(bottleneck)、核心做法(mechanism)、適用條件(conditions)、實測表現(evidence)、代價與缺口(limits)。
-4. matrix_rows: **每一篇**輸入論文都必須有一列（不可遺漏），格式：
-   {{"source_id": "原樣使用輸入 source_id", "cells": {{"dim_key": "動詞開頭短句，像規格表一樣好掃讀，帶關鍵數字，嚴格 ≤35 字"}}, "location_hint": "關鍵章節"}}
-   （格子範例：「L0–L3 先讀目錄再展開」「LoCoMo 74.2% F1，延遲 -35%」「沒測試抗干擾雜訊」）
-5. relations: 4–7 條跨來源論證關係，每條必須分類為以下 6 類之一（kind）：
-   - "consensus": 條件可比下，多篇得出一致結論
-   - "complementary": 各自處理問題的不同環節，組合成完整圖像
-   - "condition_diff": 表面看似矛盾，實因模型規模、基準資料集、任務或預算設定不同
-   - "conflict": 在「同任務、同指標、可比條件」下得出真正不相容的主張（嚴格使用，條件不同請改用 condition_diff）
-   - "terminology_diff": 使用相同名詞但內涵不同，或名詞不同但機制相同
-   - "gap": 某一方完全未討論該問題或缺少實證的空白缺口
-   每條關係格式：
-   {{
-     "id": "rel-1",
-     "kind": "...",
-     "title": "直白短標題（10–20 字，點出在對比什麼）",
-     "plain_takeaway": "一句大白話點破重點（≤35 字，例：找得到記憶不等於答得對，雜訊照樣讓模型誤答）",
-     "so_what": "一句實戰啟示（≤45 字，例：評測系統不能只看 Recall，必須把檢索後的去噪過濾一起測）",
-     "summary": "2 句直白證據對照：點名哪篇做了什麼（帶數字）vs 另一篇的結果",
-     "source_ids": ["..."],
-     "claim_ids": ["..."],
-     "conditions_compared": "對齊了什麼條件（≤25 字，例：同為 7B–14B 模型於長對話基準）"
-   }}
+3. dimensions: 4–5 個橫向對齊所有論文的比較維度，每項 {{"key": "英文snake_case", "label": "繁中欄位名", "description": "比較什麼"}}。
+   預設涵蓋：解決痛點(bottleneck)、核心做法(mechanism)、適用條件(conditions)、實測表現(evidence)、代價與缺口(limits)。
+4. matrix_rows: 每篇輸入論文一列，格式：
+   {{"source_id": "原樣 source_id", "cells": {{"dim_key": "動詞開頭短句，帶關鍵數字，簡潔易掃讀"}}, "location_hint": "關鍵章節"}}
 
-嚴格規則：source_id 與 claim_id 必須原樣取自輸入，不得捏造數字或來源。只輸出合法 JSON。"""
-MATRIX_RELATIONS_SYS += TERM_RULE
+嚴格規則：source_id 原樣取自輸入，不得捏造數字或來源。只輸出合法 JSON。"""
+MATRIX_ONLY_SYS += TERM_RULE
+
+RELATIONS_ONLY_SYS = f"""你是幫工程師拆解跨論文論證的主題閱讀（Syntopical Reading）分析師。
+給你一個「研究問題」、已整理好的「綜合矩陣」、各篇關鍵主張與既有關係提示。
+{PLAIN_STYLE_RULES}
+
+本步驟只建立 4–6 條**跨來源**論證關係（每條 `source_ids` 須含 **≥2 篇不同論文**，禁止把單篇內部對照或消融寫成 conflict/condition_diff！）：
+- "consensus": 條件可比下，多篇得出一致結論
+- "complementary": 多篇各自處理不同環節，拼成完整解
+- "condition_diff": 多篇表面矛盾，實因模型/資料集/預算設定不同
+- "conflict": 多篇在同任務、同指標、可比條件下得出真正不相容的主張
+- "terminology_diff": 多篇使用相同名詞但內涵不同，或名詞不同但機制相同
+- "gap": 多篇共同未測或迴避的實證空白
+
+只輸出合法 JSON：
+{{"relations":[{{"id":"rel-1","kind":"...","title":"短標題","plain_takeaway":"一句白話點破重點","so_what":"一句實戰啟示","summary":"2 句證據對照（點名論文與數字）","source_ids":["id1","id2"],"claim_ids":[],"conditions_compared":"對齊的條件"}}]}}
+
+嚴格規則：source_id 原樣取自輸入，不得捏造數字或來源。直接輸出 JSON，不要長篇草擬。"""
+RELATIONS_ONLY_SYS += TERM_RULE
+
+# 保留相容別名
+MATRIX_RELATIONS_SYS = MATRIX_ONLY_SYS
 
 
 def build_matrix_and_relations(
@@ -981,49 +1075,47 @@ def build_matrix_and_relations(
     existing_edges: list[dict],
     llm_fn: Callable[[str, str, int], dict],
 ) -> tuple[str, str, dict, list[dict]]:
+    def _compact_cond(cond: dict) -> str:
+        parts = [
+            str(cond.get(k) or "").strip()
+            for k in ("model", "dataset", "task", "budget_or_setting")
+        ]
+        parts = [p for p in parts if p and p not in ("未指定", "未明說", "未明說（通用架構）")]
+        return " | ".join(parts)[:140]
+
     sources_payload = []
     for pid in paper_ids:
         pm = paper_metas[pid]
         cls = claims_by_pid.get(pid, [])
         facets = (cls[0].get("facets") if cls else {}) or {}
+        compact_facets = {k: v for k, v in facets.items() if v}
         sources_payload.append({
             "source_id": pid,
-            "title": pm.get("title_zh") or pm.get("title") or pid,
-            "venue": pm.get("venue") or "",
-            "facets": facets,
+            "title": (pm.get("title_zh") or pm.get("title") or pid)[:60],
+            "facets": {k: compact_facets[k] for k in ("problem", "method_family") if k in compact_facets},
             "claims": [
                 {
-                    "claim_id": c["_id"],
-                    "claim": c["claim"],
-                    "conditions": c["conditions"],
-                    "evidence_type": c["evidence_type"],
-                    "metric_or_number": c["metric_or_number"],
-                    "section": (c.get("location") or {}).get("section", ""),
+                    "claim": c["claim"][:140],
+                    "cond": _compact_cond(c.get("conditions") or {})[:90],
+                    "type": c["evidence_type"],
+                    "metric": c["metric_or_number"][:60],
                 }
-                for c in cls
+                for c in cls[:3]
             ],
         })
 
-    user_payload = {
+    matrix_payload = {
         "research_question": question,
-        "concepts": [{"slug": c["slug"], "name": c["canonical_zh"], "scope": c.get("scope_note", "")} for c in concepts],
+        "concepts": [{"slug": c["slug"], "name": c["canonical_zh"]} for c in concepts],
         "sources": sources_payload,
-        "known_edges": [
-            {
-                "a": e["source_paper_id"],
-                "b": e["target_paper_id"],
-                "relation": e["relation"],
-                "insight": e.get("insight", ""),
-            }
-            for e in existing_edges[:15]
-        ],
     }
 
-    res = llm_fn(MATRIX_RELATIONS_SYS, json.dumps(user_payload, ensure_ascii=False), 4800)
-    title = str(res.get("title") or question[:28]).strip()
-    slug = _slugify(str(res.get("slug") or question), prefix="fusion")
+    # Step 3a: 專注產出標題與綜合矩陣（避免單次呼叫在推理模型下燒光 token）
+    res_matrix = llm_fn(MATRIX_ONLY_SYS, json.dumps(matrix_payload, ensure_ascii=False), 6000)
+    title = str(res_matrix.get("title") or question[:28]).strip()
+    slug = _slugify(str(res_matrix.get("slug") or question), prefix="fusion")
 
-    dims_raw = res.get("dimensions") if isinstance(res.get("dimensions"), list) else []
+    dims_raw = res_matrix.get("dimensions") if isinstance(res_matrix.get("dimensions"), list) else []
     dims = []
     for i, d in enumerate(dims_raw[:6]):
         if isinstance(d, dict) and d.get("key") and d.get("label"):
@@ -1043,7 +1135,7 @@ def build_matrix_and_relations(
 
     rows_in = {
         str(r.get("source_id")): r
-        for r in (res.get("matrix_rows") or [])
+        for r in (res_matrix.get("matrix_rows") or [])
         if isinstance(r, dict) and r.get("source_id") in paper_metas
     }
     matrix_rows = []
@@ -1080,18 +1172,41 @@ def build_matrix_and_relations(
             "location_hint": loc_hint,
         })
 
+    matrix = {"dimensions": dims, "rows": matrix_rows}
+    _backfill_sparse_matrix_cells(question, matrix, paper_metas, llm_fn)
+
+    # Step 3b: 以整理好的綜合矩陣為基礎，專注產出 6 類跨來源論證關係
+    rel_payload = {
+        "research_question": question,
+        "sources": [{"source_id": r["source_id"], "title": r["source_title"][:50], "cells": r["cells"]} for r in matrix_rows],
+        "known_edges": [
+            {
+                "a": e["source_paper_id"],
+                "b": e["target_paper_id"],
+                "rel": e["relation"],
+                "insight": str(e.get("insight") or "")[:140],
+            }
+            for e in existing_edges[:12]
+        ],
+    }
+    res_rels = llm_fn(RELATIONS_ONLY_SYS, json.dumps(rel_payload, ensure_ascii=False), 6000)
+    raw_rels_in = res_rels.get("relations") if isinstance(res_rels, dict) else None
+    if not raw_rels_in and isinstance(res_matrix.get("relations"), list):
+        raw_rels_in = res_matrix.get("relations")
+
     valid_pids = set(paper_ids)
-    relations = []
-    for idx, rel in enumerate(res.get("relations") or []):
+    cross_only_kinds = {"consensus", "complementary", "condition_diff", "conflict", "terminology_diff"}
+    raw_relations = []
+    for idx, rel in enumerate(raw_rels_in or []):
         if not isinstance(rel, dict) or not str(rel.get("summary") or "").strip():
             continue
         kind = str(rel.get("kind") or "complementary").strip().lower()
         if kind not in RELATION_KINDS:
             kind = "complementary"
-        sids = [s for s in (rel.get("source_ids") or []) if s in valid_pids]
+        sids = list(dict.fromkeys(s for s in (rel.get("source_ids") or []) if s in valid_pids))
         if not sids:
             sids = paper_ids[:2]
-        relations.append({
+        raw_relations.append({
             "id": str(rel.get("id") or f"rel-{idx + 1}"),
             "kind": kind,
             "title": str(rel.get("title") or RELATION_LABELS[kind]).strip(),
@@ -1104,20 +1219,85 @@ def build_matrix_and_relations(
             "user_notes": [],
         })
 
-    matrix = {"dimensions": dims, "rows": matrix_rows}
+    # 硬性跨來源過濾：當輸入 ≥2 篇論文時，禁止單篇內部實驗冒充跨來源 conflict / condition_diff 等論證關係
+    if len(paper_ids) >= 2:
+        relations = [
+            r for r in raw_relations
+            if not (r["kind"] in cross_only_kinds and len(r["source_ids"]) < 2)
+        ]
+        # 若全數都被濾掉（極少見的弱模型退化），保留非 conflict 的項目避免整區空白
+        if not relations:
+            relations = [r for r in raw_relations if r["kind"] != "conflict"]
+    else:
+        relations = raw_relations
+
     return title, slug, matrix, relations
+
+
+SPARSE_CELL_MARKERS = {"", "—", "-", "無", "未提及", "未明說", "未指定", "見原文", "見原文限制", "N/A", "n/a"}
+
+MATRIX_BACKFILL_SYS = """你是精準查證員。綜合矩陣裡有幾個格子目前缺漏或只有佔位符。
+請只根據提供的「論文筆記正文」為每個缺漏格子補上精準短句（動詞開頭、帶具體數字、≤35 字）；
+若筆記正文確實完全沒有相關測試或說明，請明確填「原文未測（Not Reported）」，絕對不可猜測或編造！
+只輸出合法 JSON：{"fills":[{"source_id":"...","dim_key":"...","value":"..."}]}"""
+MATRIX_BACKFILL_SYS += TERM_RULE
+
+
+def _backfill_sparse_matrix_cells(
+    question: str,
+    matrix: dict,
+    paper_metas: dict[str, dict],
+    llm_fn: Callable[[str, str, int], dict],
+) -> int:
+    """問題導向證據回查：若矩陣有空洞格子，回掃該篇筆記全文一次補齊或誠實標註「原文未測」。"""
+    dims_by_key = {d["key"]: d for d in (matrix.get("dimensions") or [])}
+    missing: list[dict] = []
+    for row in matrix.get("rows") or []:
+        sid = row.get("source_id", "")
+        if sid not in paper_metas:
+            continue
+        for k, val in (row.get("cells") or {}).items():
+            if str(val or "").strip() in SPARSE_CELL_MARKERS and k in dims_by_key:
+                missing.append({"source_id": sid, "dim_key": k, "dim_label": dims_by_key[k]["label"], "dim_desc": dims_by_key[k].get("description", "")})
+    if not missing:
+        return 0
+    need_sids = list(dict.fromkeys(m["source_id"] for m in missing))[:6]
+    excerpts = {sid: (paper_metas[sid].get("full_text") or "")[:3200] for sid in need_sids}
+    payload = {
+        "research_question": question,
+        "missing_cells": [m for m in missing if m["source_id"] in excerpts][:16],
+        "paper_notes": excerpts,
+    }
+    try:
+        res = llm_fn(MATRIX_BACKFILL_SYS, json.dumps(payload, ensure_ascii=False), 1800)
+    except Exception:  # noqa: BLE001
+        return 0
+    fills = res.get("fills") if isinstance(res, dict) and isinstance(res.get("fills"), list) else []
+    by_sid = {r["source_id"]: r for r in (matrix.get("rows") or [])}
+    applied = 0
+    for item in fills:
+        if not isinstance(item, dict):
+            continue
+        sid = str(item.get("source_id") or "")
+        dk = str(item.get("dim_key") or "")
+        val = str(item.get("value") or "").strip()
+        if sid in by_sid and dk in (by_sid[sid].get("cells") or {}) and val and val not in SPARSE_CELL_MARKERS:
+            by_sid[sid]["cells"][dk] = val
+            applied += 1
+    return applied
 
 
 # ───────────────────────── Stage 4: 三段分流整合、核對與寫入 ─────────────────────────
 SYNTHESIS_SYS = f"""你是幫系統架構師做技術決策的資深總結者。根據「研究問題」、「綜合矩陣」與「6 類論證關係」，產出直接、好懂、區分證據與推論的實戰總結。
 {PLAIN_STYLE_RULES}
 
-規則：
-1. summary: 2 句直球回答研究問題！建議用「大家原本以為…（舊直覺）→ 這批論文合起來證實其實是…（實際發現）」寫法，讓外行人 5 秒看懂重點。
+【段落資訊分工（嚴格避免同一組數字跨段車軲轆重複）】：
+- 所有單篇論文的完整指標與條件已經在「綜合矩陣」裡，**禁止在下列段落重複羅列單篇摘要**！
+1. summary: 2 句直球回答研究問題！用「大家原本以為…（舊直覺）→ 這批論文合起來證實其實是…（實際發現）」寫法，最多帶 1 組最具代表性的對比數字。
 2. decision_rules: 2–4 條「實戰怎麼選」速查規則，每條格式：
-   {{"when": "什麼場景/預算/問題（≤25字）", "do": "建議採用的具體做法（≤30字）", "why": "一句白話理由或數字依據（≤40字）", "source_ids": ["..."]}}。
-3. current_understanding: 2–4 條有論文直接數據支撐的「確定事實」，每條 {{"text": "一句話講清事實+數字", "source_ids": ["..."]}}。
-4. inferences: 2–3 條「跨來源系統推論」（單看一篇得不到，合看多篇才浮現的工程判斷），每條 {{"text": "一句話結論+一句理由", "basis_sources": ["..."], "confidence": "high|medium"}}。
+   {{"when": "什麼場景/預算/問題（≤25字）", "do": "建議採用的具體做法（≤30字）", "why": "一句核心取捨或代價（≤40字，避免重抄完整跑分表）", "source_ids": ["..."]}}。
+3. current_understanding: 2–3 條**跨論文綜合後成立的確定事實**（若輸入 ≥2 篇論文，每條必須綜合 ≥2 篇 `source_ids`，禁止把矩陣裡的單篇結果再抄一遍！），每條 {{"text": "一句話講清跨篇共同規律或關鍵邊界", "source_ids": ["..."]}}。
+4. inferences: 2–3 條「跨來源系統推論」（單看一篇得不到，合看多篇才浮現的機制或架構判斷；嚴禁寫「A 與 B 互補」空話），每條 {{"text": "一句話結論+一句具體因果理由", "basis_sources": ["..."], "confidence": "high|medium"}}。
 5. hypotheses: 2–3 條可檢驗的「待驗證假說」，每條 {{"hypothesis": "一句可測對錯的話", "next_experiment": "拿什麼模型/資料集、比哪兩組、看什麼指標", "basis_sources": ["..."]}}。
 6. reading_order: 推薦 3–5 篇閱讀順序，每條 {{"source_id": "...", "why": "為什麼先讀這篇（≤25字，講具體收穫）"}}。
 7. 若輸入包含 previous_synthesis 與 added_source_ids（增量更新模式），請額外輸出：
@@ -1401,7 +1581,7 @@ def synthesize_and_verify(
         }
         payload["added_source_ids"] = added_pids or []
 
-    res = llm_fn(SYNTHESIS_SYS, json.dumps(payload, ensure_ascii=False), 3600)
+    res = llm_fn(SYNTHESIS_SYS, json.dumps(payload, ensure_ascii=False), 8000)
     valid_pids = set(paper_ids)
     synthesis = {
         "summary": str(res.get("summary") or "").strip(),
@@ -1451,6 +1631,16 @@ def synthesize_and_verify(
         ][:6],
     }
 
+    # 對抗式審稿 + 精準補丁（去除跨段重複、假洞見、單篇重述與遺漏反例），再做數字忠實度核對
+    critic_report = critique_fusion_output(
+        question=question,
+        matrix=matrix,
+        relations=relations,
+        synthesis=synthesis,
+        claims_by_pid=claims_by_pid,
+        llm_json_fn=llm_fn,
+    )
+
     checked, bad0 = _check_unsupported_items(relations, synthesis, paper_metas)
     if bad0:
         _repair_unsupported_items(bad0, relations, synthesis, claims_by_pid, paper_metas, llm_fn)
@@ -1489,6 +1679,21 @@ def synthesize_and_verify(
         user_notes=user_notes,
         revision=revision,
     )
+    # 若舊版融合筆記已附掛科普總覽圖卡（_overview.png），保留在「## 一句話」下不遺失（同時檢查 DB 與磁碟檔）
+    if prev_doc:
+        prev_md_sources = [prev_doc.get("md") or ""]
+        if prev_doc.get("note_path"):
+            disk_p = NOTES_DIR / prev_doc["note_path"]
+            if disk_p.exists():
+                try:
+                    prev_md_sources.append(disk_p.read_text(encoding="utf-8", errors="ignore"))
+                except OSError:
+                    pass
+        for src_md in prev_md_sources:
+            m_ov = re.search(r"(!\[\[[^\]]+_overview\.png\]\](?:\n\*[^\n]+\*)?)", src_md)
+            if m_ov and m_ov.group(1) not in md:
+                md = re.sub(r"(^## 一句話\n\n)", rf"\1{m_ov.group(1)}\n\n", md, count=1, flags=re.M)
+                break
 
     FUSION_DIR.mkdir(parents=True, exist_ok=True)
     rel_path = f"{TOPIC_ROOT}/融合/{_safe_filename(title, slug)}.md"
@@ -1498,10 +1703,13 @@ def synthesize_and_verify(
     if not prev_doc and db.topics.find_one({"_id": tid}, {"_id": 1}):
         tid = f"fusion:{slug}-{hashlib.sha1(now.isoformat().encode()).hexdigest()[:6]}"
 
+    save_topic_snapshot(db, prev_doc, new_md=md, reason="fusion_upgrade")
+
     verification = {
         "numbers_checked": checked,
         "unsupported_before": len(bad0),
         "unsupported_after": len(bad1),
+        "critic": critic_report,
         "model": model_name,
         "seconds": round(time.time() - t0, 1),
     }
@@ -1528,6 +1736,8 @@ def synthesize_and_verify(
         "digests": {pid: digest(paper_metas[pid]["path"]) for pid in paper_ids},
         "updated_at": now,
     }
+    if prev_doc and "updates_seen_seq" in prev_doc:
+        doc["updates_seen_seq"] = prev_doc["updates_seen_seq"]
     db.topics.replace_one({"_id": tid}, doc, upsert=True)
     return doc
 
@@ -1621,6 +1831,8 @@ def run_fusion_job(
     tentative_id = prev_doc["_id"] if prev_doc else f"fusion:{_slugify(title or question, 'fusion')}"
     log("[2/4] 對齊 SKOS 權威概念詞表與相對索引…")
     concepts = reconcile_concepts(db, question, extracted_by_pid, paper_metas, tentative_id, llm_fn)
+    if prev_doc:
+        concepts = _with_previous_concepts(db, prev_doc, concepts)
     log(f"[2/4] 完成對齊 {len(concepts)} 個權威概念頁: {', '.join(c['canonical_zh'] for c in concepts)}")
     stage("fusion_concepts", "done")
 

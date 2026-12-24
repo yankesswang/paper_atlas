@@ -100,7 +100,8 @@ def gcc_chat(api: str, body: dict, token: str = "") -> str:
             raise
         try:
             job = client.wait(submitted.id, initial=submitted, on_update=lambda job: on_update(job, key),
-                              cancel_requested=note_progress.cancelled)
+                              cancel_requested=note_progress.cancelled,
+                              timeout=float(os.environ.get("GCC_WAIT_SECONDS", "900")))  # 低優先序的工作可能排隊很久
         except GCCUncertainError as exc:
             raise note_progress.NoteTrackingError(f"無法確認 GCC 工作狀態（{submitted.id}）。") from exc
         if job.status == "unknown":

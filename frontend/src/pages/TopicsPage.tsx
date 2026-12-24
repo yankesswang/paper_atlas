@@ -10,7 +10,9 @@ import FusionBuilder from '../components/FusionBuilder'
 import { parseCompare, type ComparePreset } from '../compareLink'
 import TopicGraph from '../components/TopicGraph'
 import { AtlasLanesMindMap, AtlasRadialMindMap, type MindMapGroup } from '../components/AtlasMindMaps'
+import TopicGraphStudio from '../components/TopicGraphStudio'
 import SynthesisView from '../components/SynthesisView'
+import TopicCompare from '../components/TopicCompare'
 import TopicDigest, { Toc, topicMap } from '../components/TopicDigest'
 import { FindingBody, findingTitle } from '../components/TopicNoteInline'
 import { RoutePaperRow, headline } from '../components/PaperDigest'
@@ -211,7 +213,7 @@ function FindingsView({ data }: { data: TopicDetail }) {
 }
 
 /* ───────── 子主題頁 ───────── */
-type Tab = 'overview' | 'methods' | 'findings'
+type Tab = 'studio' | 'overview' | 'methods' | 'findings' | 'compare'
 
 function TopicReader({
   tid,
@@ -226,11 +228,13 @@ function TopicReader({
 }) {
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['topic', tid], queryFn: () => getTopic(tid) })
   const { hash } = useLocation()
+  const [sp] = useSearchParams()
   const navigate = useNavigate()
   // 舊網址指向已被合併的子主題時,API 回傳合併後的主題 → 換成新網址
   useEffect(() => { if (data && data.id !== tid) navigate(topicHref(data.id), { replace: true }) }, [data, tid, navigate])
-  const [tab, setTab] = useState<Tab>('overview')
-  useEffect(() => { window.scrollTo({ top: 0 }); setTab('overview') }, [tid])
+  const initTab = (): Tab => (sp.get('tab') === 'compare' ? 'compare' : 'studio')
+  const [tab, setTab] = useState<Tab>(initTab)
+  useEffect(() => { window.scrollTo({ top: 0 }); setTab(sp.get('tab') === 'compare' ? 'compare' : 'studio') }, [tid]) // eslint-disable-line react-hooks/exhaustive-deps
   // 左欄點方法 → #m-<i>:切到「方法」並捲到該區
   useEffect(() => {
     if (!data || !hash.startsWith('#m-')) return
@@ -254,13 +258,15 @@ function TopicReader({
   const lead = data.md.match(/^## 一句話[^\n]*\n+([\s\S]*?)(?=^## |$(?![\s\S]))/m)?.[1]?.trim()
   const nGroups = methodGroups(data).length
   const tabs: { k: Tab; label: string; n?: number }[] = [
-    { k: 'overview', label: '總覽' },
+    { k: 'studio', label: '圖譜工作台' },
+    { k: 'overview', label: '完整綜述' },
     { k: 'methods', label: '方法', n: nGroups },
     ...(data.findings.length ? [{ k: 'findings' as Tab, label: '發現', n: data.findings.length }] : []),
+    ...((data.snapshot_count ?? 0) > 0 ? [{ k: 'compare' as Tab, label: '前後對比', n: (data.snapshot_count ?? 0) > 1 ? data.snapshot_count : undefined }] : []),
   ]
   const pick = (k: Tab) => { setTab(k); const top = document.querySelector('.tr-tabs')?.getBoundingClientRect().top; if (top !== undefined && top < 0) document.querySelector('.tr-tabs')?.scrollIntoView({ block: 'start' }) }
   return (
-    <article className="topic-read tr fade-in">
+    <article className={`topic-read tr fade-in${tab === 'studio' ? ' is-studio' : ''}`}>
       <header className="tr-head">
         <Crumbs items={[
           { label: '主題整合', to: '/topics' },
@@ -289,12 +295,14 @@ function TopicReader({
         ))}
       </div>
       <div role="tabpanel" className="tr-panel">
+        {tab === 'studio' && <TopicGraphStudio data={data} lead={lead} />}
         {tab === 'overview' && (
           <TopicDigest md={stripHead(data.md)} omit={['lead', 'routes', ...(data.findings.length ? ['findings' as const] : [])]}
             papers={data.papers} cards={data.cards} digests={data.digests} />
         )}
         {tab === 'methods' && <MethodsView data={data} />}
         {tab === 'findings' && <FindingsView data={data} />}
+        {tab === 'compare' && <TopicCompare topicId={data.id} />}
       </div>
     </article>
   )
@@ -497,7 +505,12 @@ function Landing() {
     return n
   }, { replace: true })
   const [q, setQ] = useState('')
+  const [onlyCompared, setOnlyCompared] = useState(false)
   const term = useDeferredValue(q.trim().toLowerCase())
+  const comparedTopics = useMemo(
+    () => (topics.data ?? []).filter((t) => t.style !== 'synthesis-v2' && (t.snapshot_count ?? 0) > 0),
+    [topics.data],
+  )
   const hit = (s: string | undefined) => !term || (s ?? '').toLowerCase().includes(term)
   const topicHit = (t: TopicSummary) => hit(t.name) || hit(t.summary) || (term.length >= 2 && t.papers.some((p) => hit(p.title)))
 
@@ -550,8 +563,33 @@ function Landing() {
               placeholder="搜尋主題、子主題或論文標題…" aria-label="搜尋主題、子主題或論文標題" />
           </label>
         )}
+        {comparedTopics.length > 0 && (
+          <button type="button" className={`btn btn-sm ${onlyCompared ? 'btn-primary' : 'btn-ghost'}`}
+            aria-pressed={onlyCompared} onClick={() => setOnlyCompared((v) => !v)}>
+            前後對比（{comparedTopics.length}）
+          </button>
+        )}
       </div>
 
+      {onlyCompared && comparedTopics.length > 0 ? (
+        <section className="tl-sec">
+          <ul className="tl-list">
+            {comparedTopics.filter(topicHit).map((t) => (
+              <li key={t.id}>
+                <Link className="tl-row" to={`${topicHref(t.id)}?tab=compare`}>
+                  <span className="tl-row-main">
+                    <b>{t.name}</b>
+                    {t.summary && <span className="tl-row-sub">{t.summary}</span>}
+                  </span>
+                  <span className="tl-row-meta">{t.papers.length} 篇 · {t.snapshot_count} 版快照</span>
+                  <CaretRight size={14} className="tl-row-go" aria-hidden />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : (
+        <>
       {view === 'graph' && (
         <>
           {/* 關係網依會議分開計算 → 與主題地圖共用同一組會議分頁(?scope=) */}
@@ -711,6 +749,8 @@ function Landing() {
             <Empty icon={<MagnifyingGlass size={22} />} title={`找不到「${q.trim()}」`}>換個關鍵字，或用英文論文標題搜尋。</Empty>
           )}
         </section>
+      )}
+        </>
       )}
     </div>
   )
