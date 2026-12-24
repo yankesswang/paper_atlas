@@ -101,7 +101,7 @@ def _chat_structured(
     if raw_pref:
         eff_model: str | None = raw_pref
     elif isinstance(store.llm, llm_mod.LMStudioProvider) and llm_mod.find_claude_binary() is not None:
-        eff_model = "claude:sonnet"
+        eff_model = "claude:opus"
     else:
         eff_model = None
     eff_reasoning = settings.WRITER_REASONING_EFFORT if reasoning_effort is None else reasoning_effort
@@ -132,6 +132,9 @@ def _chat_structured(
             # Backward compatibility with minimal mock LLM providers in unit tests (no extra retries)
             raw = store.llm.chat(sys_full, user, max_tokens=max_tokens)
             max_attempts = 1
+        except RuntimeError as exc:
+            # 額度用完或引擎中斷：說明原因；審稿階段遇到時 composer 會保留已寫好的初稿。
+            raise HTTPException(503, f"寫作引擎暫時無法使用：{str(exc)[:200]}") from exc
         last_raw = raw
         try:
             return schema_cls.model_validate(xa.extract_json_block(raw))
@@ -167,7 +170,7 @@ def _grounded_hooks(
 ) -> list[dict[str, str]]:
     """Verify quote provenance, then return the original public option shape."""
     user = """每則先填 evidence：逐字摘錄本次素材裡一段連續的原文（約 15–60 字，保留數字，不能自行翻譯、改寫或加省略號），再寫 angle、title、hook_idea。若只有主題就引用主題並只提問。
-讓讀者看到原文也會同意你的說法。原文說成功就不可編成失敗，寫「可以」不能改成「我做過」，教學範例不是實測。沒有記載的插曲一律刪掉。讀者不需要空泛技術總結，優先挑選具體實測反差、架構機制亮點或兩份中間產物的數值衝突。\n""" + user
+讓讀者看到原文也會同意你的說法。原文說成功就不可編成失敗，寫「可以」不能改成「我做過」，教學範例不是實測。沒有記載的插曲一律刪掉。讀者不需要空泛的技術總結，優先挑一個具體的人、一次具體的情況，或結果和預期相反的地方。\n""" + user
     user += """
 特別注意：引用要支持這則開場的主要觀點，案例用來佐證。嚴禁把單一子步驟耗時說成端到端總耗時。沒有明確第一人稱紀錄，改用提問或客觀陳述。"""
     batch = _chat_structured(
@@ -202,7 +205,7 @@ class HookSettings(BaseModel):
     cache_mode: Literal["restore", "generate", "refresh"] = "generate"
     pipeline: str = "long"  # "long" | "short"
     style: str = "single"  # "single" | "thread" | "linkedin"
-    audience: str = "AI 工程師、研究員與科技創作者"
+    audience: str = xa.style.GENERAL_AUDIENCE
     writer_model: str = ""
 
 
@@ -227,7 +230,7 @@ class PaperDraftReq(BaseModel):
     hook: str = ""
     style: str = ""
     angle: str = ""
-    audience: str = "AI 工程師、研究員與科技創作者"
+    audience: str = xa.style.GENERAL_AUDIENCE
     slug: str = ""
     tags: list[str] | None = None
     outline: article_review.OutlinePreview | None = None
@@ -264,7 +267,7 @@ class BlogDraftReq(BaseModel):
     material: str = ""
     artifact_paths: str = ""
     auto_artifacts: bool = True
-    audience: str = "AI 工程師、研究員與科技創作者"
+    audience: str = xa.style.GENERAL_AUDIENCE
     slug: str = ""
     tags: list[str] | None = None
     outline: article_review.OutlinePreview | None = None
@@ -280,7 +283,7 @@ class PaperShortReq(BaseModel):
     style: str = "single"  # "single" | "thread" | "linkedin"
     angle: str = ""
     hook: str = ""
-    audience: str = "AI 工程師、研究員與科技創作者"
+    audience: str = xa.style.GENERAL_AUDIENCE
     slug: str = ""
     tags: list[str] | None = None
     outline: article_review.OutlinePreview | None = None
@@ -299,7 +302,7 @@ class BlogShortReq(BaseModel):
     style: str = "single"  # "single" | "thread" | "linkedin"
     angle: str = ""
     hook: str = ""
-    audience: str = "AI 工程師、研究員與科技創作者"
+    audience: str = xa.style.GENERAL_AUDIENCE
     slug: str = ""
     tags: list[str] | None = None
     outline: article_review.OutlinePreview | None = None
@@ -328,8 +331,8 @@ def api_config() -> dict[str, Any]:
     writer_options: list[dict[str, str]] = []
     if claude_ok:
         writer_options.extend([
-            {"id": "", "label": "Claude Sonnet（預設 · 真人語感最佳）"},
-            {"id": "claude:opus", "label": "Claude Opus（深度拆解 · 最高品質）"},
+            {"id": "", "label": "Claude Opus（預設 · 語感最自然）"},
+            {"id": "claude:sonnet", "label": "Claude Sonnet（較快 · 較省額度）"},
         ])
     else:
         # 沒有 Claude 時把 GCC 預設模型排第一，前端以第一個選項為預設。
@@ -337,7 +340,7 @@ def api_config() -> dict[str, Any]:
     writer_options.extend(engine_options)
     default_writer = (
         settings.WRITER_MODEL.strip()
-        or ("claude:sonnet" if claude_ok else (writer_options[0]["id"] if writer_options else ""))
+        or ("claude:opus" if claude_ok else (writer_options[0]["id"] if writer_options else ""))
     )
     return {
         "package": "arthur_x_article",

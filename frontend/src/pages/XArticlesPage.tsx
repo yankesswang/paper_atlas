@@ -59,6 +59,12 @@ interface ReaderReview {
 type Outline = NonNullable<ReaderReview['outline']>
 type OutlinePreview = { plan: Outline; revision: string }
 
+// 後端依讀者選寫法：提到工程師或研究員時用技術拆解，其他一律寫給一般讀者。
+const AUDIENCES = [
+  { value: '對 AI 和科技有興趣的一般讀者', label: '一般讀者' },
+  { value: 'AI 工程師與研究員', label: '工程師與研究員' },
+]
+
 function OutlineEditor({ plan, update }: { plan: Outline; update: (plan: Outline) => void }) {
   function sectionField(index: number, key: keyof Outline['sections'][number], value: string) {
     update({ ...plan, sections: plan.sections.map((s, i) => i === index ? { ...s, [key]: value } : s) })
@@ -293,7 +299,7 @@ export default function XArticlesPage() {
   const [autoArtifacts, setAutoArtifacts] = useState(true)
   const [writerModel, setWriterModel] = useState('')
   const [writerOptions, setWriterOptions] = useState<WriterOption[]>([])
-  const [audience, setAudience] = useState('AI 工程師、研究員與科技創作者')
+  const [audience, setAudience] = useState(AUDIENCES[0].value)
   const [autoImage, setAutoImage] = useState(true)
   const [saveObsidian, setSaveObsidian] = useState(true)
 
@@ -933,7 +939,9 @@ export default function XArticlesPage() {
               )}
               <div className="xa-field">
                 <label className="xa-label" htmlFor="xa-audience">目標讀者</label>
-                <input id="xa-audience" className="xa-input" value={audience} onChange={e => setAudience(e.target.value)} />
+                <select id="xa-audience" className="xa-input" value={audience} onChange={e => setAudience(e.target.value)}>
+                  {AUDIENCES.map(a => <option key={a.value} value={a.value}>{a.label}</option>)}
+                </select>
               </div>
               <div className="xa-field">
                 <label className="xa-label" htmlFor="xa-opening">開場</label>

@@ -26,6 +26,7 @@ def isolate_hook_cache(tmp_path, monkeypatch):
 
 PLAN = {"hook": "開場", "question": "如何編曲？", "answer": "先試一小段。",
         "sections": [{"heading": "怎麼改？", "claim": "能改和弦", "evidence": "ABC 譜"}]}
+TALK = {"talk": "欸我跟你講這件事。"}  # 一般讀者版在大綱之後、寫稿之前會先口述一次
 
 
 class _FakeLLM:
@@ -315,13 +316,13 @@ def test_reader_review_applied_before_save_and_visible_after_reload(tmp_path):
     expected = "開場\n\n先看樂譜\n\n## 怎麼改？\n\n更換和弦。\n\n先試一小段。"
     cfg = xa.XArticleConfig(vault_dir=str(tmp_path))
     with mock.patch.object(x_articles, "_cfg", return_value=cfg), mock.patch.object(
-        _FakeLLM, "chat", side_effect=[json.dumps(PLAN), json.dumps(draft), json.dumps(edit)]
+        _FakeLLM, "chat", side_effect=[json.dumps(PLAN), json.dumps(TALK), json.dumps(draft), json.dumps(edit)]
     ) as chat:
         client = _make_client({})
         r = client.post("/api/x-articles/blog/draft", json={"topic": "編曲", "hook": "開場", "title": "指定標題", "material": "ABC 譜"}).json()
-        assert chat.call_count == 3
+        assert chat.call_count == 4
         assert "HookPlan" in chat.call_args_list[0].args[0]
-        for step in chat.call_args_list[1:]:
+        for step in chat.call_args_list[2:]:
             assert "怎麼改？" in step.args[1] and "如何編曲？" in step.args[1]
         assert "ABC 譜" in chat.call_args.args[1] and "太多術語" in chat.call_args.args[1]
         assert r["title"] == "指定標題" and r["body_markdown"] == expected
@@ -337,10 +338,75 @@ def test_short_reader_edit_and_fallback_for_changed_hook():
     for reply, status, ending in [(json.dumps(edit), "reviewed", "二"),
                                   (json.dumps({**edit, "tweets": ["其他"]}), "fallback", "一"),
                                   ("bad json", "fallback", "一")]:
-        with mock.patch.object(_FakeLLM, "chat", side_effect=[json.dumps(PLAN), json.dumps(draft), reply]):
+        with mock.patch.object(_FakeLLM, "chat", side_effect=[json.dumps(PLAN), json.dumps(TALK), json.dumps(draft), reply]):
             r = _make_client({}).post("/api/x-articles/paper/short", json=req).json()
             assert r["reader_review"]["status"] == status
             assert ending in r["body_markdown"]
+
+
+@pytest.mark.parametrize("specified", ["", "開場"])
+def test_review_corrects_only_model_written_opening(specified):
+    draft = {"title": "初稿", "slug": "reader", "hook": "開場", "tweets": ["開場，一"]}
+    fixed = {"review": {"takeaway": "具體", "changes": ["改正開場"], "checks": []}, "title": "改稿",
+             "hook": "改正後的開頭", "tweets": ["改正後的開頭，二"]}
+    long_draft = {"title": "初稿", "slug": "reader", "tags": [], "cover_prompt": "demo",
+                  "bridge": "", "paragraphs": ["正文"], "closing": "收尾"}
+    long_fixed = {**long_draft, "hook": fixed["hook"], "review": fixed["review"]}
+    req = {"conf": "ICLR2026", "id": "demo01", "save": False, "hook": specified}
+    options = [{"move": "怪事", "evidence": "事實", "hook": h} for h in ("沒選上", "開場")]
+    contest = [] if specified else [{"options": options}, {"reactions": ["普通", "蛤"], "best": 2}]
+    for path, first, reply in [("short", draft, fixed), ("draft", long_draft, long_fixed)]:
+        with mock.patch.object(_FakeLLM, "chat", side_effect=[json.dumps(x) for x in (*contest, PLAN, TALK, first, reply)]):
+            r = _make_client({}).post(f"/api/x-articles/paper/{path}", json=req).json()
+        assert r["body_markdown"].startswith("開場" if specified else "改正後的開頭")
+
+
+def test_hook_contest_picks_blind_and_never_blocks_writing():
+    options = [{"move": "怪事", "evidence": "素材細節", "hook": h, "beats": ["後來更扯"]} for h in ("第一個", "第二個")]
+    brief = {"主題": "題", "原始素材": "素材細節"}
+    for best, expected in ((2, "第二個"), (9, "第一個")):
+        seen = []
+
+        def chat(store, system, user, schema, **_):
+            seen.append(user)
+            return schema(options=options) if schema.__name__ == "HookBatch" else schema(reactions=[], best=best)
+
+        assert xa.composer.pick_story(chat, None, brief).hook == expected
+        assert "素材細節" not in seen[1]  # 挑的人看不到素材，只看得到開場和故事
+        assert "後來更扯" in seen[1]
+
+    def broken(*_, **__):
+        raise RuntimeError("額度用完")
+
+    assert xa.composer.pick_story(broken, None, brief) is None
+
+
+def test_spoken_take_feeds_the_writer_and_is_optional():
+    draft = {"title": "初稿", "slug": "reader", "hook": "開場", "tweets": ["開場，一"]}
+    edit = {"review": {"takeaway": "具體", "changes": ["改錯"], "checks": []}, "title": "改稿", "tweets": ["開場，二"]}
+    req = {"conf": "ICLR2026", "id": "demo01", "save": False, "hook": "開場"}
+    for talk, used in ((json.dumps(TALK), True), (RuntimeError("額度用完"), False)):
+        with mock.patch.object(_FakeLLM, "chat", side_effect=[json.dumps(PLAN), talk, json.dumps(draft), json.dumps(edit)]) as chat:
+            r = _make_client({}).post("/api/x-articles/paper/short", json=req).json()
+        assert "二" in r["body_markdown"]
+        assert (TALK["talk"] in chat.call_args_list[2].args[1]) is used
+    with mock.patch.object(_FakeLLM, "chat", side_effect=[json.dumps(x) for x in (PLAN, draft, edit)]) as chat:
+        _make_client({}).post("/api/x-articles/paper/short", json={**req, "audience": xa.style.TECHNICAL_AUDIENCE})
+    assert chat.call_count == 3  # 技術版不口述
+
+
+def test_reader_lint_flags_bookish_words_asides_and_punchline_endings():
+    from arthur_x_article import style
+    talky = "他只教它推箱子，結果它買東西也變厲害了。" * 8
+    assert style.lint_reader(talky) == []
+    found = " ".join(style.lint_reader(talky + "該模型透過訓練獲得提升。（老實說我也嚇到了）。它贏了。"))
+    assert "嘴巴不會這樣講" in found and "括號" in found and "裝帥" in found
+    assert "嘴巴" not in " ".join(style.lint_reader("該模型透過訓練獲得提升。", audience=style.TECHNICAL_AUDIENCE))
+
+
+def test_reader_lint_flags_question_ending_formula():
+    from arthur_x_article import style
+    assert any("我想問的是" in i for i in style.lint_reader("模型沒換。我最想問的是，下一版會不會變？"))
 
 
 def test_audio_in_saved_preview_stays_with_post(tmp_path):
@@ -373,7 +439,7 @@ def test_preview_reuses_edited_plan_and_rejects_stale_source(tmp_path, kind, sou
     bad_review = {**draft, "paragraphs": ["第一節", "自創第二節"],
                   "review": {"takeaway": "帶走", "changes": ["加了離題段落"], "checks": []}}
     with mock.patch.object(x_articles, "_cfg", return_value=cfg), mock.patch.object(
-        _FakeLLM, "chat", side_effect=list(map(json.dumps, [PLAN, draft, bad_review]))
+        _FakeLLM, "chat", side_effect=list(map(json.dumps, [PLAN, TALK, draft, bad_review]))
     ) as chat:
         client = _make_client({})
         path = f"/api/x-articles/{kind}"
@@ -386,13 +452,13 @@ def test_preview_reuses_edited_plan_and_rejects_stale_source(tmp_path, kind, sou
         assert result["body_markdown"].startswith("作者的開場")
         assert "## 作者改過的小標" in result["body_markdown"]
         assert "自創" not in result["body_markdown"]
-        assert "作者改過的小標" in chat.call_args_list[1].args[1]
+        assert "作者改過的小標" in chat.call_args_list[2].args[1]
         if kind == "blog":
             (tmp_path / "demo.md").write_text("已經更改")
         else:
             payload["hook"] = "新的開場"
         assert client.post(path + "/draft", json=payload).status_code == 409
-        assert chat.call_count == 3
+        assert chat.call_count == 4
 
 
 def test_review_preserves_technical_evidence():
@@ -404,7 +470,7 @@ def test_review_preserves_technical_evidence():
             "review": {"takeaway": "易用", "changes": ["精簡"], "checks": []}}
     with mock.patch.object(_FakeLLM, "chat", side_effect=list(map(json.dumps, [plan, draft, edit]))):
         result = _make_client({}).post("/api/x-articles/paper/draft",
-            json={"conf": "ICLR2026", "id": "demo01", "save": False}).json()
+            json={"conf": "ICLR2026", "id": "demo01", "save": False, "audience": "AI 工程師與研究員"}).json()
     assert result["reader_review"]["status"] == "fallback"
     assert "--score-output" in result["body_markdown"]
 
@@ -488,3 +554,66 @@ def test_short_plaintext_cleaner_and_short_outline_routing(tmp_path: Path):
         r = client.post("/api/x-articles/blog/outline", json={"source_file": "note.md", "style": "linkedin", "hook": "開場"})
         assert r.status_code == 200
         assert "讓人滑過去會停下來的社群貼文" in chat.call_args.args[0]
+
+
+def test_prompts_follow_the_reader_and_carry_no_article_specifics(tmp_path: Path):
+    cfg = xa.XArticleConfig(vault_dir=str(tmp_path), instructions_dir=str(tmp_path))
+    composer = xa.composer
+    for audience, own, other in [(xa.style.GENERAL_AUDIENCE, "不在這一行", "給同行看"),
+                                 (xa.style.TECHNICAL_AUDIENCE, "給同行看", "不在這一行")]:
+        system, _ = xa.build_short_prompts("新研究", audience=audience, cfg=cfg)
+        assert own in system and other not in system
+        everything = system + "".join((composer.PLANNER, composer.LONG, composer.REVIEW,
+                                       composer.SHORT_PLANNER, composer.FACT_REVIEW, composer.REPAIR,
+                                       composer.HOOK_WRITER, composer.HOOK_READER, composer.TALK,
+                                       xa.style.HOOK, xa.style.CONTENT, xa.style.VOICE, xa.style.SPOKEN))
+        for leaked in ("BPM", "樂譜", "4090", "LM Studio", "seed", "顯存", "副歌"):
+            assert leaked not in everything
+
+
+def test_reader_lint_flags_dense_ai_sounding_text_only_for_general_readers():
+    dense = "模型在 GSM8K 的 AUROC 是 0.41，SciQ 是 0.700，G-NLL 是 0.663，差距 0.037。" * 5 + "這些數字放在一起看得出模型的把握和人不一樣。" * 5
+    general = " ".join(xa.style.lint_reader(dense, audience=xa.style.GENERAL_AUDIENCE))
+    assert "數字太密" in general and "英文詞太密" in general
+    assert "太密" not in " ".join(xa.style.lint_reader(dense, audience=xa.style.TECHNICAL_AUDIENCE))
+    assert any("查證過程" in i for i in xa.style.lint_reader("素材沒有交代樣本數，標為待驗證。"))
+    assert xa.style.lint_reader("這支影片的素材是朋友拍的。") == []
+    assert any("下次" in i for i in xa.style.lint_reader("它常常漏掉答案。\n\n名單最重要。下次有人誇它，我會先問漏了多少。"))
+
+
+def test_reader_lint_checks_numbers_and_experience_against_source():
+    source = "The score rose from 0.41 to 0.60 on 1,204 questions."
+    assert xa.style.lint_reader("GPT-5 從 41% 升到 60%，一共 1204 題，2026 年發表。", material=source) == []
+    assert any("87" in i for i in xa.style.lint_reader("準確率到了 87%。", material=source))
+    assert any("親自動手" in i for i in xa.style.lint_reader("我試了一個晚上。", material=source))
+    assert xa.style.lint_reader("我試了一個晚上。", material="本機實測紀錄") == []
+
+
+@pytest.mark.parametrize("repair_reply,ending,flagged", [
+    ("開場，朋友看得懂的版本。", "開場，朋友看得懂的版本。", False),
+    ("不合格的開頭", "原因很簡單：它猜錯了。", True),
+])
+def test_review_result_is_rechecked_and_repaired_once(repair_reply, ending, flagged):
+    draft = {"title": "初稿", "slug": "reader", "hook": "開場", "tweets": ["開場，一"]}
+    notes = {"takeaway": "具體", "changes": ["精簡"], "checks": []}
+    edits = [{"review": notes, "title": "改稿", "tweets": [t]} for t in ("開場，原因很簡單：它猜錯了。", repair_reply)]
+    replies = [json.dumps(x, ensure_ascii=False) for x in (PLAN, TALK, draft, *edits)]
+    req = {"conf": "ICLR2026", "id": "demo01", "save": False, "hook": "開場"}
+    with mock.patch.object(_FakeLLM, "chat", side_effect=replies) as chat:
+        r = _make_client({}).post("/api/x-articles/paper/short", json=req).json()
+    assert chat.call_count == 5 and "還沒改好的地方" in chat.call_args.args[1]
+    assert r["reader_review"]["status"] == "reviewed"
+    assert r["body_markdown"].endswith(ending)
+    assert bool(r["reader_review"]["checks"]) is flagged
+
+
+def test_engine_outage_keeps_written_draft_and_explains_itself():
+    draft = {"title": "初稿", "slug": "reader", "hook": "開場", "tweets": ["開場，一"]}
+    req = {"conf": "ICLR2026", "id": "demo01", "save": False, "hook": "開場"}
+    outage = RuntimeError("額度用完")
+    with mock.patch.object(_FakeLLM, "chat", side_effect=[json.dumps(PLAN), json.dumps(TALK), json.dumps(draft), outage]):
+        kept = _make_client({}).post("/api/x-articles/paper/short", json=req).json()
+    assert kept["reader_review"]["status"] == "fallback" and kept["body_markdown"] == "開場，一"
+    with mock.patch.object(_FakeLLM, "chat", side_effect=outage):
+        failed = _make_client({}).post("/api/x-articles/paper/short", json=req)
+    assert failed.status_code == 503 and "額度用完" in failed.json()["detail"]
