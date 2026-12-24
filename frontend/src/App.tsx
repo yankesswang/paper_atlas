@@ -19,7 +19,6 @@ const RecommendPage = lazy(() => import('./pages/RecommendPage'))
 const KnowledgePage = lazy(() => import('./pages/KnowledgePage'))
 const TopicPage = lazy(() => import('./pages/TopicPage'))
 const TopicsPage = lazy(() => import('./pages/TopicsPage'))
-const DigestPage = lazy(() => import('./pages/DigestPage'))
 const JobsPage = lazy(() => import('./pages/JobsPage'))
 const XArticlesPage = lazy(() => import('./pages/XArticlesPage'))
 const WritingPage = lazy(() => import('./pages/WritingPage'))
@@ -44,6 +43,7 @@ export default function App() {
         <Route path="concepts/:slug" element={<ConceptsPage />} />
         <Route path="stats" element={lazyEl(<StatsPage />)} />
         <Route path="paper/:conf/:id" element={lazyEl(<PaperPage />)} />
+        <Route path="notes" element={lazyEl(<LibraryPage key="notes" notes />)} />
         <Route path="library" element={lazyEl(<LibraryPage />)} />
         <Route path="recommend" element={lazyEl(<RecommendPage />)} />
         <Route path="knowledge" element={lazyEl(<KnowledgePage />)} />
@@ -55,7 +55,7 @@ export default function App() {
         <Route path="calendar" element={lazyEl(<CalendarPage />)} />
         <Route path="venues" element={lazyEl(<VenuesPage />)} />
         <Route path="venues/new" element={lazyEl(<VenueNewPage />)} />
-        <Route path="digest" element={lazyEl(<DigestPage />)} />
+        <Route path="digest" element={lazyEl(<NewsPage digest />)} />
         <Route path="news" element={lazyEl(<NewsPage />)} />
         <Route path="news/:id" element={lazyEl(<NewsPage />)} />
         <Route path="repos" element={lazyEl(<ReposPage />)} />

@@ -7,7 +7,10 @@
 """
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
+
+from . import digest_library
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -32,9 +35,13 @@ async def lifespan(app: FastAPI):
         runner = JobRunner(app, lock_fd=lock_fd)
         app.state.jobs = runner
         runner.recover()
+        digest_task = asyncio.create_task(digest_library.watch(app.state.store))
         try:
             yield
         finally:
+            digest_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await digest_task
             runner.shutdown()
             app.state.store = None
 

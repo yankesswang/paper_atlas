@@ -472,6 +472,7 @@ kbd {
 .paper-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 20px; }
 .paper-toolbar .back { height: 44px; margin-bottom: 0; }
 .paper-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; margin-inline-start: auto; }
+@media (max-width: 480px) { .paper-actions .seg button { padding: 0 8px; } }
 @media (max-width: 900px), (pointer: coarse) {
   .paper-library-actions .btn { min-height: 44px; }
 }
@@ -553,6 +554,11 @@ html:has(.image-preview[open]) { overflow: hidden; }
 .md table { border-collapse: collapse; margin: 1em 0; font-size: .92em; display: block; overflow-x: auto; }
 .md th, .md td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; }
 .md th { background: var(--surface-2); color: var(--txt); }
+.obs-note .md details { max-width: 82ch; border-top: 1px solid var(--line); }
+.obs-note .md details:not(:has(+ details)) { border-bottom: 1px solid var(--line); margin-bottom: 1.5em; }
+.obs-note .md :not(details) + details { margin-top: 1.75em; }
+.obs-note .md summary { padding: 10px 0; cursor: pointer; font-size: .94em; color: var(--txt-3); }
+.obs-note .md summary:hover, .obs-note .md details[open] > summary { color: var(--txt); }
 .md hr { border: none; border-top: 1px solid var(--line); margin: 1.5em 0; }
 .md .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
 
@@ -1912,32 +1918,11 @@ i.mc-misc { background: var(--txt-3); }
 }
 .peel-rel-sowhat strong { color: var(--ok); }
 
-/* ── AI Digest 嵌入頁：吃滿主內容區，不留 app-main 的 padding ── */
-.app-main:has(.digest-embed) { padding: 0; }
-.digest-embed { display: flex; flex-direction: column; height: 100dvh; }
-.digest-embed-bar {
-  display: flex; align-items: center; gap: 12px; flex: none;
-  padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--bg);
-}
-.digest-embed-bar strong { font-size: 17px; font-weight: 650; }
-.digest-embed-tabs { display: flex; gap: 4px; }
-.digest-embed-tabs button {
-  min-height: 36px; padding: 5px 12px; border-radius: 999px; border: 1px solid transparent;
-  background: none; color: var(--txt-2); font-size: 15px; cursor: pointer;
-}
-.digest-embed-tabs button[aria-selected="true"] { border-color: var(--line); color: var(--txt); background: var(--surface, transparent); font-weight: 600; }
-.digest-embed-spacer { flex: 1; }
 .digest-embed-icon {
   display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px;
   border-radius: 8px; border: 1px solid var(--line); background: none; color: var(--txt-2); cursor: pointer;
 }
 .digest-embed-icon:hover { color: var(--txt); }
-.digest-embed-frame { flex: 1; width: 100%; border: 0; background: var(--bg); }
-@media (max-width: 900px) {
-  .digest-embed { height: calc(100dvh - 53px); }
-  .digest-embed-bar { padding: 8px 12px; }
-}
-
 /* ── 概念整合:概念頁(文章式閱讀) ──
    由上而下:白話 → 為什麼/例子 → 定義與範圍 → 運作 → 論文證據 → 限制 → 相關概念 → 出處與參考資料。
    區塊之間用留白與細線分隔,不再層層加框;行長控制在約 40 個中文字。 */
@@ -2339,7 +2324,7 @@ i.mc-misc { background: var(--txt-3); }
 .page > .topic-crumbs { margin-bottom: 10px; }
 /* 各頁自動麵包屑(分組 › 頁面 › 子頁) */
 .crumbs-auto { margin-bottom: 12px; }
-.digest-embed-bar .crumbs-auto { margin: 0; }
+
 .tl > .crumbs-auto { margin-bottom: 14px; }
 
 /* ── 論文筆記頁、問題融合頁:閱讀放大(約為原本的 2 倍) ──
@@ -2398,8 +2383,66 @@ i.mc-misc { background: var(--txt-3); }
   }
 }
 
+/* 筆記左右對照(論文頁 ?note=both、主題/融合前後對比):兩欄並排,閱讀放大倍率調低,每欄才放得下約 30 個字 */
+@media (min-width: 1100px) {
+  .paper-layout.pair,
+  .topics-layout.has-sel:has(.tc-wrap),
+  .topics-layout.has-sel:not(.is-fusion):has(.tc-wrap),
+  .topics-layout.rail-collapsed.has-sel:not(.is-fusion):has(.tc-wrap) {
+    --pairz: calc(var(--readz) * .68); --tzf: var(--pairz); zoom: var(--pairz);
+    max-width: calc((100vw - var(--sidebar) * var(--navz) - var(--mainpad)) / var(--pairz));
+  }
+}
+.tc-wrap { margin-top: 8px; }
+.tc-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.tc-pick, .tc-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 13px; }
+.tc-select-wrap { display: inline-flex; align-items: center; gap: 8px; }
+.tc-select-wrap select { font: inherit; color: var(--txt); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+.tc-check { display: inline-flex; align-items: center; gap: 6px; color: var(--txt-2); cursor: pointer; user-select: none; }
+.tc-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; padding: 10px 0 4px; font-size: 13px; color: var(--txt-2); }
+.tc-metrics > span + span::before { content: '·'; margin: 0 8px; color: var(--line-strong); }
+.tc-same { opacity: .68; }
+.tc-missing { color: var(--txt-3); font-size: 13px; font-style: italic; margin: 0; }
+.tc-diff-list { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+.tc-diff-sec { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.tc-diff-h { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--line); font-size: 13px; font-weight: 600; }
+.tc-diff-lines { font-size: 13.5px; line-height: 1.6; }
+.tc-diff-ln { display: grid; grid-template-columns: 22px minmax(0, 1fr); padding: 2px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tc-diff-ln.is-add { background: rgba(34, 197, 94, .11); }
+.tc-diff-ln.is-del { background: rgba(239, 68, 68, .10); }
+.tc-diff-sign { color: var(--txt-3); user-select: none; font-family: var(--mono, monospace); }
+.tc-diff-ln.is-add .tc-diff-sign { color: #15803d; }
+.tc-diff-ln.is-del .tc-diff-sign { color: #b91c1c; }
+.tc-revs { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+.tc-rev-row { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.tc-rev-meta { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--txt-3); }
+.tc-rev-meta b { color: var(--txt); }
+.tc-rev-body p { margin: 4px 0 0; color: var(--txt-2); }
+.note-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.note-pair-head {
+  position: sticky; top: 0; z-index: var(--z-sticky); padding: 10px 0; background: var(--bg);
+  border-bottom: 1px solid var(--line-strong); font-size: 13px; font-weight: 600; color: var(--txt-2);
+}
+.note-pair-head:nth-child(2) { padding-left: 28px; }
+.note-pair-head select { font: inherit; color: inherit; background: transparent; border: 0; padding: 0; cursor: pointer; }
+.note-pair-cell { min-width: 0; padding: 24px 28px 24px 0; border-bottom: 1px solid var(--line); }
+.note-pair-cell:nth-child(even) { padding: 24px 0 24px 28px; border-left: 1px solid var(--line); }
+/* 窄欄表格:數字與英文不拆行,放不下時表格自己橫向捲動 */
+.note-pair .md :is(th, td) { overflow-wrap: normal; padding: 5px 8px; }
+@media (max-width: 1024px) {
+  .note-pair-toggle, .note-pair-head { display: none !important; }
+  .note-pair { grid-template-columns: minmax(0, 1fr); }
+  .note-pair-cell, .note-pair-cell:nth-child(even) { padding: 16px 0; border-left: none; }
+  .note-pair-cell:empty { display: none; }
+  .note-pair-cell::before { content: attr(data-label); display: block; margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--txt-3); }
+}
+
 /* 筆記圖片:圖說換行放在圖下方,不再接在圖右邊 */
 .md p > img.md-image-zoom, .md p > img { display: block; margin-inline: auto; }
+/* 多面板的論文圖:每一格並排 */
+.md p:has(> img + img) { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .5em; }
+.md p:has(> img + img) > img { flex: 0 1 auto; max-width: calc(50% - .25em); margin: 0; }
+.md p:has(> img + img) > em { flex: 1 0 100%; margin-top: 0; }
 .md p > img + em { display: block; text-align: center; margin-top: -.25em; font-size: .92em; color: var(--txt-3); }
 .md p > img + em.figure-caption-split { text-align: left; }
 /* 科普總覽圖卡下方固定的「一圖看懂 …(科普總覽圖卡)」說明不顯示(圖卡本身已有標題) */

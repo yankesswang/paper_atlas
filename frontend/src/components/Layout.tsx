@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
-  SidebarSimple, ChatCircleText, Funnel, MapTrifold, TreeStructure, Lightbulb, ChartBar,
+  Notebook, SidebarSimple, ChatCircleText, Funnel, MapTrifold, TreeStructure, Lightbulb, ChartBar,
   Sun, Moon, Desktop, Compass, Buildings, CalendarDots, BookmarksSimple, Sparkle, Graph, Books, List, X, NewspaperClipping, Newspaper, ListChecks, NotePencil, GithubLogo, Intersect, Gear, PenNib, type Icon,
 } from '@phosphor-icons/react'
 import { useTheme, type ThemePref } from '../theme'
@@ -11,6 +11,7 @@ import CompareTray from './CompareTray'
 const NAV: { label: string; items: { to: string; label: string; icon: Icon }[] }[] = [
   { label: '每日動態', items: [
     { to: '/digest', label: 'AI Digest', icon: NewspaperClipping },
+    { to: '/notes', label: '筆記專區', icon: Notebook },
     { to: '/news', label: '新聞庫', icon: Newspaper },
     { to: '/repos', label: 'Repo 解析', icon: GithubLogo },
   ] },

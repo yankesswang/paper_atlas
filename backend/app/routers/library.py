@@ -8,7 +8,10 @@ title / venue 存一份快照，論文日後從庫中移除時收藏仍看得到
 """
 from __future__ import annotations
 
+import json
 import re
+from urllib.parse import urlencode, urlsplit
+from urllib.request import Request as HTTPRequest, urlopen
 import uuid
 from datetime import datetime, timezone
 from typing import Literal
@@ -18,6 +21,8 @@ from pydantic import BaseModel, Field
 from pymongo import ASCENDING, DESCENDING
 
 from ..db import get_db
+from .. import digest_library
+from fastapi.responses import FileResponse, Response
 from ..deps import get_store, library_owner
 from ..jobs import public
 from ..paper_import import parse_source
@@ -69,8 +74,10 @@ def _public(doc: dict, store: Store) -> dict:
         "type": m.get("type", ""), "topic": m.get("topic", ""),
         "category": m.get("category", ""), "subcategory": m.get("subcategory", ""),
         "insight": m.get("insight", ""),
-        "llm_related": m.get("llm_related", ""), "has_note": bool(m.get("note_path")),
-        "missing": i is None,
+        "llm_related": m.get("llm_related", ""), "has_note": bool(m.get("note_path") or doc.get("digest_note")),
+        "digest_cover": doc.get("digest_cover", ""),
+        "digest_url": doc.get("digest_url", ""), "digest_kind": doc.get("digest_kind", ""), "digest_note": bool(doc.get("digest_note")),
+        "missing": i is None and not doc.get("digest_note"),
         "saved": doc.get("saved", True),
         "status": doc.get("status", "todo"), "tags": doc.get("tags", []),
         "collections": doc.get("collections", []), "note": doc.get("note", ""),
@@ -81,7 +88,7 @@ def _public(doc: dict, store: Store) -> dict:
 @router.get("")
 def library(user: str = Depends(library_owner), store: Store = Depends(get_store)) -> dict:
     items_c, cols_c = _cols()
-    docs = list(items_c.find({"user": user}).sort("updated", DESCENDING))
+    docs = list(items_c.find({"user": user}, {"digest_body": 0}).sort("updated", DESCENDING))
     saved = [d for d in docs if d.get("saved", True)]
     tag_count: dict[str, int] = {}
     col_count: dict[str, int] = {}
@@ -101,8 +108,96 @@ def library(user: str = Depends(library_owner), store: Store = Depends(get_store
 
 
 # ── 收藏項目 ──
+@router.get("/digest")
+def digest_note(key: str, user: str = Depends(library_owner)) -> dict:
+    items, _ = _cols()
+    doc = items.find_one({"_id": f"{user}|{key}", "saved": True, "digest_note": True})
+    if not doc:
+        raise HTTPException(404, "找不到這篇 AI Digest 筆記。")
+    url = doc["digest_url"]
+    src = digest_library.original(url)
+    images = []
+    for image in src.get('figures', []):
+        link = image['src']
+        if image.get('file'):
+            link = "/api/library/digest/image?" + urlencode(dict(key=key, name=image['file']))
+        images.append(dict(src=link, caption=image.get('caption', '')))
+    return {"body": doc["digest_body"], "url": url, "original": src.get("text", ""),
+            "figures": images, "day": digest_library.digest_day(url) if url else ""}
+
+
+@router.get("/digest/image")
+def digest_image(key: str, name: str, user: str = Depends(library_owner)):
+    items, _ = _cols()
+    doc = items.find_one({"_id": f"{user}|{key}", "saved": True, "digest_note": True})
+    if not doc or not re.fullmatch(r"[^/\\]+\.(?:png|gif|webp|jpe?g|avif|svg)", name, re.I):
+        raise HTTPException(404)
+    headers = {"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff",
+               "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"}
+    src = digest_library.original(doc['digest_url'])
+    root = (digest_library.DATA / 'note_sources' / 'images').resolve()
+    path = (root / name).resolve()
+    if any(i.get("file") == name for i in src.get("figures", [])) and path.parent == root and path.is_file():
+        return FileResponse(path, headers=headers)
+    if name not in re.findall(r"!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]", doc["digest_body"]):
+        raise HTTPException(404)
+    try:
+        with urlopen("http://127.0.0.1:1700/api/note/asset?" + urlencode({"name": name}), timeout=12) as res:
+            mime = res.headers.get_content_type()
+            if mime.startswith("image/"):
+                return Response(res.read(), media_type=mime, headers=headers)
+    except OSError:
+        pass
+    raise HTTPException(404, "找不到筆記附件")
+
+
 class PaperImportIn(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
+
+
+def _digest_job(url: str, user: str, submit: bool) -> dict:
+    url = url.strip()
+    try:
+        parsed = urlsplit(url)
+        valid = (parsed.scheme in ("http", "https") and parsed.hostname and "." in parsed.hostname
+                 and not parsed.username and not parsed.password and not re.search(r"[\s,]", url))
+    except ValueError:
+        valid = False
+    if not valid:
+        raise HTTPException(422, "請輸入一個完整的公開網頁網址。")
+    # Only call the local queue. The supplied URL is data, never the API host.
+    endpoint = "http://127.0.0.1:1700/api/notes/"
+    try:
+        req = (HTTPRequest(endpoint + "submit", data=json.dumps({"urls": url}).encode(),
+                           headers={"Content-Type": "application/json"}) if submit else
+               HTTPRequest(endpoint + "status?" + urlencode({"u": url})))
+        with urlopen(req, timeout=12) as response:
+            data = json.load(response)
+        job = data["results"][0] if submit else data[url]
+        result = {k: job.get(k) for k in ("status", "title", "kind", "error")}
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+        raise HTTPException(503, "無法連線至筆記生成服務，請稍後重試。") from exc
+    if result["status"] == "done" and result["kind"] != "paper":
+        items, _ = _cols()
+        doc = items.find_one({"user": user, "digest_url": job.get("url") or url, "digest_note": True},
+                             {"key": 1, "saved": 1})
+        if doc and doc.get("saved"):
+            result["key"] = doc["key"]
+        elif doc:
+            result["status"] = "removed"
+        else:
+            result["status"] = "syncing"
+    return result
+
+
+@router.post("/digest/import")
+def submit_digest_note(body: PaperImportIn, user: str = Depends(library_owner)) -> dict:
+    return _digest_job(body.url, user, True)
+
+
+@router.get("/digest/import")
+def digest_progress(url: str, user: str = Depends(library_owner)) -> dict:
+    return _digest_job(url, user, False)
 
 
 @router.get("/import")

@@ -1,4 +1,5 @@
-/* Repo 解析頁 */
+/* Hallmark · macrostructure: Workbench · tone: minimal · anchor hue: blue */
+/* Hallmark · pre-emit critique: P4 H5 E4 S5 R5 V4 */
 .repo-page { grid-template-columns: 280px minmax(0, 1fr); }
 .repo-main { min-width: 0; }
 
@@ -32,6 +33,59 @@
 .repo-dot-queued, .repo-dot-running { background: var(--acc); animation: repo-pulse 1.2s ease-in-out infinite; }
 @keyframes repo-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .repo-dot-queued, .repo-dot-running { animation: none; } }
+
+/* 首頁共用報告側欄的輸入與清單 */
+.repo-home { max-width: 960px; margin-inline: auto; container-type: inline-size; }
+.repo-home .page-head { margin-bottom: 20px; }
+.repo-home .page-head h1 { font-size: 28px; }
+.repo-picker .repo-form {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px;
+  border: 0; padding: 0;
+}
+.repo-picker .input, .repo-picker .btn { height: 48px; font-size: 15px; }
+.repo-picker .input { padding-left: 44px; font-family: var(--sans); }
+.repo-picker .btn { padding-inline: 22px; }
+.repo-picker .repo-form-err { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.repo-picker .repo-side-label {
+  display: flex; align-items: baseline; gap: 10px; color: var(--txt);
+  margin: 32px 0 12px; font-size: 17px; letter-spacing: normal;
+}
+.repo-side-label span { color: var(--txt-3); font: 500 13px var(--mono); }
+.repo-picker .repo-list { border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--surface); gap: 0; }
+.repo-picker li + li { border-top: 1px solid var(--line); }
+.repo-picker .repo-item {
+  min-height: 64px; gap: 16px; padding: 16px 20px; align-items: center;
+  border-radius: 0; font-size: 14px; color: var(--txt-2); transition: background .15s;
+}
+.repo-picker li:first-child .repo-item { border-start-start-radius: var(--r-panel); border-start-end-radius: var(--r-panel); }
+.repo-picker li:last-child .repo-item { border-end-start-radius: var(--r-panel); border-end-end-radius: var(--r-panel); }
+.repo-picker .repo-item:hover:not(:disabled) { background: var(--acc-soft); }
+.repo-picker .repo-item:active:not(:disabled) { background: var(--hover); }
+.repo-picker .repo-item:disabled { opacity: .6; cursor: wait; }
+.repo-picker .repo-item > svg { flex: none; color: var(--txt-3); }
+.repo-picker .repo-item-name, .repo-picker .repo-item-name small {
+  white-space: normal; overflow-wrap: anywhere; color: var(--txt); font: 600 16px/1.5 var(--sans);
+}
+.repo-picker .repo-namespace { color: var(--txt-2); font-weight: 400; }
+.repo-picker .repo-item-name small { color: var(--txt-2); font-size: 14px; font-weight: 400; margin-top: 4px; }
+.repo-picker .repo-item:hover .repo-item-name, .repo-picker .repo-action { color: var(--acc); }
+.repo-picker .repo-action, .repo-picker .repo-stars, .repo-picker .repo-status { display: inline-flex; gap: 7px; align-items: center; font-size: 13px; }
+.repo-picker .repo-action { font-weight: 600; font-size: 14px; }
+.repo-picker .repo-language { width: 96px; font-size: 13px; overflow-wrap: anywhere; }
+.repo-picker .repo-stars { width: 90px; }
+.repo-picker .repo-status { min-width: 64px; }
+.repo-picker .repo-side-empty { padding: 20px; }
+@container (max-width: 740px) {
+  .repo-picker .repo-language, .repo-picker .repo-stars { display: none; }
+  .repo-picker .repo-item { padding: 14px; gap: 10px; }
+}
+@container (max-width: 500px) {
+  .repo-picker .repo-form { grid-template-columns: 1fr; gap: 8px; }
+  .repo-picker .input { font-size: 16px; }
+  .repo-picker .repo-item > svg { display: none; }
+  .repo-picker .repo-status { min-width: auto; flex-wrap: wrap; max-width: 66px; }
+  .repo-picker .repo-item-name { font-size: 15px; }
+}
 
 /* 頁首：metadata 只占一行 */
 .repo-head { padding-bottom: 18px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }

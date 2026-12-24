@@ -496,7 +496,7 @@ export async function getPaperLinks(conf: string, id: string) {
 }
 export interface TopicSummary {
   id: string; name: string; summary: string; scope?: string; area?: string | null; style?: string
-  question?: string; revision?: number; concept_count?: number; relation_count?: number
+  question?: string; revision?: number; concept_count?: number; relation_count?: number; snapshot_count?: number
   papers: { id: string; title: string }[]
 }
 export interface TopicPaper {
@@ -529,6 +529,55 @@ export interface TopicDetail {
   user_notes?: UserNote[]
   concepts?: SynthesisConceptRef[]
   claims_by_source?: Record<string, FusionClaim[]>
+  snapshot_count?: number
+}
+export interface TopicCompareMetrics {
+  style: string
+  revision?: number | null
+  md_chars: number
+  section_count: number
+  wiki_links: number
+  papers: number
+  papers_read?: number | null
+  deep_read?: number | null
+  outliers?: number | null
+  findings?: number | null
+  routes?: number | null
+  relations_count?: number | null
+  single_source_relations?: number | null
+  matrix_rows?: number | null
+  matrix_dims?: number | null
+  sparse_cells?: number | null
+  numbers_checked?: number | null
+  unsupported_before?: number | null
+  unsupported_after?: number | null
+  critic_applied?: number | null
+}
+export interface TopicSnapshotItem {
+  id: string
+  label: string
+  style: string
+  revision?: number | null
+  reason?: string
+  captured_at?: string | null
+  source_updated_at?: string | null
+  md: string
+  metrics: TopicCompareMetrics
+}
+export interface TopicSnapshotsResponse {
+  topic_id: string
+  name: string
+  style: string
+  current: {
+    label: string
+    style: string
+    revision?: number | null
+    updated_at?: string | null
+    md: string
+    metrics: TopicCompareMetrics
+  }
+  snapshots: TopicSnapshotItem[]
+  revisions: SynthesisRevision[]
 }
 // 發現 → 依據論文。kind:core 核心問題 / consensus 多篇一致 / conflict 看似矛盾 / insight 合看洞見 / open 尚未解決
 export interface TopicFinding { kind: string; title: string; text: string; papers: string[] }
@@ -591,6 +640,10 @@ export async function getTopics() {
 }
 export async function getTopic(tid: string) {
   const { data } = await api.get<TopicDetail>(`/api/knowledge/topic/${encodeURIComponent(tid)}`)
+  return data
+}
+export async function getTopicSnapshots(tid: string) {
+  const { data } = await api.get<TopicSnapshotsResponse>(`/api/knowledge/topic/${encodeURIComponent(tid)}/snapshots`)
   return data
 }
 // 問題融合(fusion:*)有自己的區塊 /fusions;其他主題在 /topics

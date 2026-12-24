@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefOb
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowClockwise, GithubLogo, Info, MagnifyingGlass, Star, Trash, WarningCircle,
+  ArrowClockwise, GithubLogo, Info, ArrowRight, CaretRight, GitBranch, Notebook, Star, Trash, WarningCircle,
 } from '@phosphor-icons/react'
 import {
   analyzeRepo, generateRepoLesson, deleteRepo, getRepo, getRepoCandidates, listRepos, resolveRepoPaths,
@@ -18,7 +18,7 @@ import { AutoCrumbs } from '../components/Crumbs'
 import RepoPapers from '../components/RepoPapers'
 
 /* Repo 解析：GitHub repo → DeepWiki 依原始碼回答固定題組（定位、架構圖、執行流程、關鍵檔案、設計取捨）。
-   左欄輸入網址 / 已解析清單 / 既有 GitHub 筆記；右欄為解析結果，進行中每 3 秒輪詢。 */
+   首頁提供輸入與清單，進入報告後移至左欄，進行中每 3 秒輪詢。 */
 
 const ACTIVE: RepoStatus[] = ['queued', 'running']
 // 白話卡之後優先呈現的重點段落；其餘歸在「深入原始碼」
@@ -37,7 +37,12 @@ function StatusDot({ status }: { status?: RepoStatus | null }) {
   return <span className={`repo-dot repo-dot-${status}`} title={STATUS_TEXT[status]} aria-label={STATUS_TEXT[status]} />
 }
 
-function Sidebar({ current }: { current?: string }) {
+function RepoName({ repo }: { repo: string }) {
+  const [owner, name] = repo.split('/')
+  return <><span className="repo-namespace">{owner}/</span>{name}</>
+}
+
+function RepoPicker({ current }: { current?: string }) {
   const [sp] = useSearchParams()
   const prefill = sp.get('repo') ?? ''
   const [expanded, setExpanded] = useState(() => Boolean(prefill))
@@ -65,11 +70,12 @@ function Sidebar({ current }: { current?: string }) {
     e.preventDefault()
     if (input.trim()) start.mutate(input.trim())
   }
+  const Container = current ? 'aside' : 'div'
   const cur = current?.toLowerCase()
   const pending = (cands.data ?? []).filter((c) => c.status !== 'done')
 
   return (
-    <aside className="side repo-side">
+    <Container className={current ? 'side repo-side' : 'repo-picker'}>
       {current && (
         <button className="btn btn-ghost btn-sm repo-switch" aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}>
@@ -77,27 +83,38 @@ function Sidebar({ current }: { current?: string }) {
         </button>
       )}
       <form className="repo-form" onSubmit={submit}>
-        <label htmlFor="repo-input" className="repo-side-label">解析新的 repo</label>
+        <label htmlFor="repo-input" className={current ? 'repo-side-label' : 'sr-only'}>解析新的 GitHub Repo</label>
         <div className="input-icon">
-          <GithubLogo size={16} />
+          <GithubLogo size={current ? 16 : 21} aria-hidden />
           <input id="repo-input" className="input" value={input} onChange={(e) => setInput(e.target.value)}
-            placeholder="owner/repo 或 GitHub 網址" autoComplete="off" spellCheck={false} />
+            placeholder={current ? 'owner/repo 或 GitHub 網址' : '輸入 owner/repo 或貼上 GitHub 網址'} autoComplete="off" spellCheck={false} />
         </div>
         <button className="btn btn-primary btn-sm" disabled={!input.trim() || start.isPending}>
           {start.isPending ? '送出中…' : '開始解析'}
+          {!current && <ArrowRight size={17} aria-hidden />}
         </button>
         {start.isError && <p className="repo-form-err" role="alert">{errMsg(start.error)}</p>}
       </form>
 
-      <div className="repo-side-label">已解析 {repos.data ? `· ${repos.data.length}` : ''}</div>
-      {repos.isLoading ? <TextSkeleton lines={3} /> : (
+      <h2 className="repo-side-label">解析紀錄 {repos.data && <span>{repos.data.length}</span>}</h2>
+      {repos.isLoading ? <TextSkeleton lines={3} /> : repos.isError && !repos.data ? (
+        <ErrorState error={repos.error} onRetry={() => repos.refetch()} />
+      ) : (
         <ul className="repo-list">
           {(repos.data ?? []).map((r) => (
             <li key={r.repo}>
               <Link to={repoPath(r.repo)} className="repo-item" aria-current={r.repo.toLowerCase() === cur ? 'page' : undefined}>
-                <StatusDot status={r.status} />
-                <span className="repo-item-name">{r.repo}</span>
-                {r.status === 'running' && r.progress && <span className="repo-item-n num">{r.progress.done}/{r.progress.total}</span>}
+                {current ? <StatusDot status={r.status} /> : <GitBranch size={19} aria-hidden />}
+                <span className="repo-item-name"><RepoName repo={r.repo} /></span>
+                {!current && <>
+                  <span className="repo-language">{r.language}</span>
+                  <span className="repo-stars num">{r.stars != null && <><Star size={15} aria-label="星數" />{fmt(r.stars)}</>}</span>
+                </>}
+                {(!current || (r.status === 'running' && r.progress)) && <span className="repo-status">
+                  {!current && <><StatusDot status={r.status} />{STATUS_TEXT[r.status]}</>}
+                  {r.status === 'running' && r.progress && <span className="repo-item-n num">{r.progress.done}/{r.progress.total}</span>}
+                </span>}
+                {!current && <CaretRight size={16} aria-hidden />}
               </Link>
             </li>
           ))}
@@ -105,22 +122,24 @@ function Sidebar({ current }: { current?: string }) {
         </ul>
       )}
 
+      {cands.isError && !cands.data && <ErrorState error={cands.error} onRetry={() => cands.refetch()} />}
       {pending.length > 0 && <>
-        <div className="repo-side-label">GitHub 筆記中的 repo</div>
+        <h2 className="repo-side-label">來自 GitHub 筆記 <span>{pending.length}</span></h2>
         <ul className="repo-list">
           {pending.map((c) => (
             <li key={c.repo}>
               <button type="button" className="repo-item repo-cand" disabled={start.isPending}
                 onClick={() => (c.status ? nav(repoPath(c.repo)) : start.mutate(c.repo))}
                 title={c.status ? '查看解析狀態' : `解析 ${c.repo}`}>
-                <StatusDot status={c.status} />
-                <span className="repo-item-name">{c.repo}<small>{c.summary}</small></span>
+                {current ? <StatusDot status={c.status} /> : <Notebook size={19} aria-hidden />}
+                <span className="repo-item-name"><RepoName repo={c.repo} /><small>{c.summary}</small></span>
+                {!current && <span className="repo-action">{c.status ? '查看狀態' : '解析'} <ArrowRight size={16} aria-hidden /></span>}
               </button>
             </li>
           ))}
         </ul>
       </>}
-    </aside>
+    </Container>
   )
 }
 
@@ -422,18 +441,18 @@ function Detail({ repo }: { repo: string }) {
 export default function ReposPage() {
   const { owner, name } = useParams()
   const repo = owner && name ? `${owner}/${name}` : undefined
+  if (!repo) return (
+    <main className="repo-home">
+      <PageHead title="Repo 解析">輸入 GitHub 專案，產生核心模組導讀、資料流動畫與可執行的 Python 範例。</PageHead>
+      <RepoPicker />
+    </main>
+  )
   return (
     <div className="split repo-page">
-      <Sidebar current={repo} />
+      <RepoPicker current={repo} />
       <main className="repo-main">
-        {repo ? <><AutoCrumbs /><Detail key={repo.toLowerCase()} repo={repo} /></> : (
-          <>
-            <PageHead title="Repo 解析">理解程式庫的運作</PageHead>
-            <Empty icon={<MagnifyingGlass size={22} />} title="從左邊輸入 GitHub repo，或挑一個既有筆記中的 repo">
-              解析完成後會自動產生核心模組導讀、資料流動畫及可修改執行的 Python 範例。
-            </Empty>
-          </>
-        )}
+        <AutoCrumbs />
+        <Detail key={repo.toLowerCase()} repo={repo} />
       </main>
     </div>
   )

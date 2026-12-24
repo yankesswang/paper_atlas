@@ -34,9 +34,11 @@ export default function Crumbs({ items, className = '', linkLast = false }: { it
 /* 側欄導覽:網址開頭 → [分組, 頁名](與 Layout 的 NAV 同步;越長的前綴放越前面) */
 const NAV_TRAIL: [string, string, string][] = [
   ['/digest', '每日動態', 'AI Digest'],
+  ['/news', '每日動態', '新聞庫'],
   ['/repos', '每日動態', 'Repo 解析'],
   ['/browse', '論文探索', '篩選瀏覽'],
   ['/recommend', '論文探索', '興趣推薦'],
+  ['/notes', '每日動態', '筆記專區'],
   ['/library', '論文探索', '共享收藏'],
   ['/topics', '研究脈絡', '主題整合'],
   ['/fusions', '研究脈絡', '問題融合'],

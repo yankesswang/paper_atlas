@@ -99,11 +99,19 @@ AI Digest 每天評分 7 分以上的新聞，一篇一份結構化筆記，存�
 - 資料由 digest 那邊送進來：`arthur_knowledge_assistant/digest/ai/horizon/news_export.py`，
   每日排程在重點圖步驟之後執行。沒有 `_news.json` 的日子可以用 `--from-md` 從當天 Markdown 補建。
 
+### AI Digest 生成筆記
+
+生成時將文章正文或 README 保存到 `AI_DIGEST_DATA/note_sources`，以來源網址對應。Atlas 的「原文」顯示抓取的文字，外部連結保留原網站。圖片取自來源快照及筆記引用的 Obsidian 附件。從筆記開啟日報時會定位到最近收錄日的「全部抓取」，將該篇排在第一張。備份時請一併保存來源目錄及 Obsidian 附件。
+
+在「筆記專區」貼上單一公開文章或 GitHub 專案網址，按「生成筆記」。Atlas 透過 `/api/library/digest/import` 將工作交給本機生成服務（127.0.0.1 的 1700 埠），同頁顯示進度及全文連結。arXiv 網址會轉入論文流程。生成期間可在同一分頁重新整理查看進度。
+
+「筆記專區」（`/notes`）管理 AI Digest 的文章、GitHub 和模型筆記。「共享收藏」（`/library`）只列論文，選 AI Digest 論文（`/library?digest=1`）可查看來自 Digest 的論文。兩區共用分類與標籤名稱，各自統計數量。Atlas API 啟動後每 30 秒掃描一次 `AI_DIGEST_DATA`（預設 `~/Project/arthur_knowledge_assistant/digest/ai/horizon/data`）下的 link_notes 和 paper_notes 工作紀錄，只收錄 done。原生 Atlas 論文沿用論文頁，其餘從 `AI_DIGEST_VAULT`（預設 `~/Documents/arthurwang_DB/AI Knowledge`）讀取 Markdown 快照，存入 library_items。來源網址符合已載入的單篇論文時沿用該收藏，並提供原收錄頁連結。標籤、分類、閱讀狀態和個人註記在 Atlas 管理，不回寫 Obsidian。取消收藏後重新掃描不會自動加回。
+
 ## 快速上手
 
 ### 以網址收錄單篇論文
 
-開啟「共享收藏」，貼上 arXiv、ACL Anthology、CVF Open Access 或 OpenReview 的論文頁面或 PDF 網址，按「收錄並生成深度筆記」。原文需公開且 PDF 含可擷取的文字，伺服器需安裝 Poppler 的 `pdftotext`。收錄使用與論文頁相同的 v2 深度筆記流程，包含原文圖表、圖表解讀、標籤與跨文獻分析。
+開啟「共享收藏」，貼上 arXiv、ACL Anthology、CVF Open Access 或 OpenReview 的論文頁面或 PDF 網址，按「收錄並生成深度筆記」。原文需公開且 PDF 含可擷取的文字，伺服器需安裝 Poppler 的 `pdftotext`。收錄使用與論文頁相同的 v2 深度筆記流程，包含原文圖表、圖表解讀、標籤與跨文獻分析。論文圖以連結顯示，不存圖檔：arXiv HTML 有圖檔就直接嵌入（多面板每一格並排），沒有的放「看原論文 Figure N」連結。批次筆記與補圖腳本相同；`paper_notes --card` 才會另外存一張總覽圖卡。
 
 完成後可以從「共享收藏」開啟論文及筆記，論文也會出現在共享論文庫。Markdown 自動存到 Obsidian 論文筆記目錄的分類資料夾，收錄結果會顯示實際路徑。同一來源的論文頁與 PDF 會共用收錄紀錄，可重新送出網址來升級舊版網址筆記。API 為 `POST /api/library/import`（送出 `{ "url": "…" }`）與 `GET /api/library/import`（共享收藏最近一次的工作）。
 
@@ -163,6 +171,20 @@ python -m pipelines.knowledge.topic_hierarchy area-notes --conf <name>      # �
 python -m pipelines.knowledge.topic_agent read --conf <name> --all --workers 3        # 精讀每篇筆記 → 閱讀卡(cache/agent_cards,只讀一次)
 python -m pipelines.knowledge.topic_agent run  --conf <name> --all --workers 2        # agent 調查 → 撰寫 → 數字驗證(cache/agent_runs 存完整過程)
 python -m pipelines.knowledge.topic_agent run  --conf <name> --topic "<子主題>" --force # 單一主題重跑
+
+# 8. 概念層草稿(把不同主題裡相同的「方法路線」併成概念;寫入 route_concepts,不影響現有概念頁)
+python -m pipelines.knowledge.route_concepts judge  --scope all            # 向量召回候選組,LLM 判斷哪些真的相同(可中斷續跑)
+python -m pipelines.knowledge.route_concepts build  --scope all            # 寫入 route_concepts
+python -m pipelines.knowledge.route_concepts sample --n 100 --out 檔案.md  # 抽樣供人工審核
+
+# 9. 完整版筆記(以原始版為底,在原位置補進論文漏掉的重點並更正錯誤;不改動原筆記,論文頁可左右對照)
+python -m pipelines.notes.full_notes iclr2026:10011541 [...]              # 輸出到 frontend/src/fullNotes/;可中斷續跑
+python -m pipelines.notes.full_notes iclr2026:10011541 --out 目錄         # 先輸出到別處審閱
+
+# 9b. 完整版筆記(補丁版:模型只寫小補丁,每篇固定 3 次呼叫;表格與排版由程式做)
+python -m pipelines.notes.patch_notes make  iclr2026:10011810             # 產生補丁 cache/full_notes/patches/ 並套用
+python -m pipelines.notes.patch_notes make  iclr2026:10011810 --no-model  # 不用模型,只補表格與參考資料
+python -m pipelines.notes.patch_notes apply --all                         # 改版型後重新套用,不用模型;人工改過的詳細版不會被覆蓋
 ```
 
 ### 啟動舊版 RAG 問答介面

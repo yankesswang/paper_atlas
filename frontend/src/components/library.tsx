@@ -17,8 +17,8 @@ export interface PaperRef {
 }
 export const keyOf = (p: { conf: string; id: string | number }) => `${p.conf}:${p.id}`
 
-export function useLibrary() {
-  return useQuery({ queryKey: KEY, queryFn: getLibrary, staleTime: 60_000 })
+export function useLibrary(live = false) {
+  return useQuery({ queryKey: KEY, queryFn: getLibrary, staleTime: live ? 0 : 60_000, refetchInterval: live ? 30_000 : false })
 }
 
 export function useLibraryItem(p: { conf: string; id: string | number } | null) {
@@ -317,7 +317,7 @@ export function NotePanel({ paper, item, onClose }: { paper: PaperRef; item: Lib
         {mode === 'edit' ? (
           <textarea ref={textRef} className="input textarea mynote-text" value={draft}
             onChange={(e) => setDraft(e.target.value)} onBlur={flush} aria-label="筆記內容"
-            placeholder={'記下這篇論文的重點、想法或待辦，例如：\n- 方法：…\n- 可以用在：…'} />
+            placeholder={'記下這篇的重點、想法或待辦，例如：\n- 方法：…\n- 可以用在：…'} />
         ) : draft.trim() ? (
           <div className="mynote-preview" onDoubleClick={() => setMode('edit')}><MarkdownMath src={draft} safe /></div>
         ) : (

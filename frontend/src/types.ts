@@ -371,6 +371,10 @@ export interface CalendarResponse {
 export type ReadStatus = 'todo' | 'reading' | 'done'
 
 export interface LibraryItem {
+  digest_url?: string
+  digest_cover?: string
+  digest_kind?: string
+  digest_note?: boolean
   key: string
   conf: string
   id: string
